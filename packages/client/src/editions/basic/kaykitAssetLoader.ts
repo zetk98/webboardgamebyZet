@@ -53,14 +53,155 @@ export function tintModel(root: THREE.Object3D, tintHex: number, strength = 0.35
   });
 }
 
-export const TERRAIN_TINT_HEX: Record<TerrainType, { hex: number; strength: number }> = {
-  wood: { hex: 0x2d6a4f, strength: 0.36 },
-  brick: { hex: 0xd06a40, strength: 0.65 },
-  sheep: { hex: 0x8ae06a, strength: 0.28 },
-  wheat: { hex: 0xeec442, strength: 0.54 },
-  ore: { hex: 0x7a8698, strength: 0.56 },
-  desert: { hex: 0xeac77e, strength: 0.78 },
+export const TERRAIN_BASE_COLORS: Record<
+  TerrainType,
+  { surfaceHex: number; padHex: number }
+> = {
+  wood: { surfaceHex: 0x2e7d32, padHex: 0x3b8f3f }, // Forest lush green
+  sheep: { surfaceHex: 0x84cc16, padHex: 0x99dc2e }, // Bright meadow lime-green
+  wheat: { surfaceHex: 0xfacc15, padHex: 0xfde047 }, // Bright golden yellow
+  desert: { surfaceHex: 0xc98828, padHex: 0xd99b38 }, // Deep warm sand-gold
+  brick: { surfaceHex: 0xd95d24, padHex: 0xe36f3a }, // Deep terracotta orange
+  ore: { surfaceHex: 0x7a869a, padHex: 0x94a3b8 }, // Distinct slate stone grey
 };
+
+/**
+ * Replace the baked green grass texture on hex_grass.gltf with a crisp matte KayKit-style
+ * biome color so each terrain (grey ore, yellow wheat, deep gold desert, deep orange brick,
+ * lush green forest, bright lime sheep) is unmistakably distinct.
+ */
+function applyDistinctTerrainBaseMaterial(baseTile: THREE.Object3D, surfaceHex: number): void {
+  const mat = new THREE.MeshStandardMaterial({
+    color: surfaceHex,
+    roughness: 0.85,
+    metalness: 0.04,
+    flatShading: true,
+  });
+  baseTile.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.material = mat;
+      obj.receiveShadow = true;
+      obj.castShadow = true;
+    }
+  });
+}
+
+/**
+ * KayKit-style 3D Medieval Plank & Stone Road Bridge between two vertices
+ */
+export function createMedievalRoadBridge3D(length: number, teamColorHex: string): THREE.Group {
+  const bridge = new THREE.Group();
+  const teamMat = new THREE.MeshStandardMaterial({
+    color: teamColorHex,
+    roughness: 0.42,
+    metalness: 0.14,
+  });
+  const woodMat = new THREE.MeshStandardMaterial({
+    color: 0x92400e,
+    roughness: 0.78,
+  });
+  const plankAltMat = new THREE.MeshStandardMaterial({
+    color: 0xb45309,
+    roughness: 0.76,
+  });
+  const postCapMat = new THREE.MeshStandardMaterial({
+    color: 0xfef3c7,
+    roughness: 0.4,
+  });
+
+  // Main deck bed
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.055, length), woodMat);
+  deck.position.y = 0.03;
+  deck.castShadow = true;
+  deck.receiveShadow = true;
+  bridge.add(deck);
+
+  // Individual crosswise medieval wooden planks
+  const plankCount = Math.max(4, Math.round(length / 0.14));
+  const plankGeo = new THREE.BoxGeometry(0.2, 0.028, 0.085);
+  for (let i = 0; i < plankCount; i++) {
+    const z = -length / 2 + ((i + 0.5) / plankCount) * length;
+    const plank = new THREE.Mesh(plankGeo, i % 2 === 0 ? plankAltMat : woodMat);
+    plank.position.set(0, 0.068, z);
+    plank.castShadow = true;
+    plank.receiveShadow = true;
+    bridge.add(plank);
+  }
+
+  // Team-colored medieval side railings + 4 corner posts
+  const railGeo = new THREE.BoxGeometry(0.04, 0.07, length * 0.96);
+  for (const side of [-1, 1]) {
+    const rail = new THREE.Mesh(railGeo, teamMat);
+    rail.position.set(side * 0.105, 0.095, 0);
+    rail.castShadow = true;
+    bridge.add(rail);
+
+    for (const end of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.13, 0.055), teamMat);
+      post.position.set(side * 0.105, 0.095, end * (length * 0.45));
+      post.castShadow = true;
+      bridge.add(post);
+
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.025, 0.065), postCapMat);
+      cap.position.set(side * 0.105, 0.165, end * (length * 0.45));
+      bridge.add(cap);
+    }
+  }
+
+  return bridge;
+}
+
+/**
+ * Detailed Wooden Plank Pier extending from a coastal vertex out to a Harbor Trade Boat
+ */
+export function createWoodenPlankPier3D(length: number, isOwned: boolean): THREE.Group {
+  const pier = new THREE.Group();
+  const beamMat = new THREE.MeshStandardMaterial({
+    color: isOwned ? 0x059669 : 0x5c2d0c,
+    roughness: 0.82,
+  });
+  const plankMat = new THREE.MeshStandardMaterial({
+    color: isOwned ? 0x34d399 : 0xb45309,
+    roughness: 0.75,
+  });
+  const plankAltMat = new THREE.MeshStandardMaterial({
+    color: isOwned ? 0x10b981 : 0x92400e,
+    roughness: 0.78,
+  });
+
+  // Two longitudinal support beams
+  const beamGeo = new THREE.BoxGeometry(0.032, 0.04, length);
+  for (const side of [-0.065, 0.065]) {
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.position.set(side, 0, 0);
+    beam.castShadow = true;
+    pier.add(beam);
+  }
+
+  // Individual wooden planks laid across the pier
+  const plankCount = Math.max(5, Math.round(length / 0.12));
+  const plankGeo = new THREE.BoxGeometry(0.2, 0.024, 0.075);
+  for (let i = 0; i < plankCount; i++) {
+    const z = -length / 2 + ((i + 0.5) / plankCount) * length;
+    const plank = new THREE.Mesh(plankGeo, i % 2 === 0 ? plankMat : plankAltMat);
+    plank.position.set(0, 0.028, z);
+    plank.castShadow = true;
+    plank.receiveShadow = true;
+    pier.add(plank);
+  }
+
+  // Wooden pilings anchored into the water
+  const pilingGeo = new THREE.CylinderGeometry(0.025, 0.028, 0.36, 7);
+  for (const endZ of [-length * 0.35, length * 0.35]) {
+    for (const side of [-0.085, 0.085]) {
+      const piling = new THREE.Mesh(pilingGeo, beamMat);
+      piling.position.set(side, -0.14, endZ);
+      pier.add(piling);
+    }
+  }
+
+  return pier;
+}
 
 export function getKayKitBuildingPath(
   kind: 'settlement' | 'city',
@@ -399,12 +540,12 @@ export async function buildKayKitTerrainHex(terrain: TerrainType): Promise<THREE
   const group = new THREE.Group();
 
   const baseTile = await loadKayKitModel('tiles/base/hex_grass.gltf');
-  const tint = TERRAIN_TINT_HEX[terrain];
-  tintModel(baseTile, tint.hex, tint.strength);
+  const palette = TERRAIN_BASE_COLORS[terrain];
+  applyDistinctTerrainBaseMaterial(baseTile, palette.surfaceHex);
   group.add(baseTile);
 
   if (terrain === 'wood') {
-    group.add(createCenterTokenPad(0x3f6e46));
+    group.add(createCenterTokenPad(palette.padHex));
     const [tree1, tree2, tree3, tree4, tree5, lumber] = await Promise.all([
       loadKayKitModel('decoration/nature/tree_single_A.gltf'),
       loadKayKitModel('decoration/nature/tree_single_B.gltf'),
@@ -432,7 +573,7 @@ export async function buildKayKitTerrainHex(terrain: TerrainType): Promise<THREE
     group.add(lumber);
   } else if (terrain === 'brick') {
     // Brick Kiln hex: 1 Kiln House + 1 Stacked Brick Pile + clear center for token
-    group.add(createCenterTokenPad(0xb8623d));
+    group.add(createCenterTokenPad(palette.padHex));
     const [kilnHouse, wheelbarrow] = await Promise.all([
       loadKayKitModel('buildings/red/building_blacksmith_red.gltf'),
       loadKayKitModel('decoration/props/wheelbarrow.gltf'),
@@ -452,7 +593,7 @@ export async function buildKayKitTerrainHex(terrain: TerrainType): Promise<THREE
     wheelbarrow.rotation.y = -1.1;
     group.add(wheelbarrow);
   } else if (terrain === 'sheep') {
-    group.add(createCenterTokenPad(0x7cc45e));
+    group.add(createCenterTokenPad(palette.padHex));
     const [hill, tree] = await Promise.all([
       loadKayKitModel('decoration/nature/hill_single_A.gltf'),
       loadKayKitModel('decoration/nature/tree_single_B.gltf'),
@@ -467,7 +608,7 @@ export async function buildKayKitTerrainHex(terrain: TerrainType): Promise<THREE
 
     group.add(createMiniSheepFlock());
   } else if (terrain === 'wheat') {
-    group.add(createCenterTokenPad(0xdcb43a));
+    group.add(createCenterTokenPad(palette.padHex));
     const [windmill, sack] = await Promise.all([
       loadKayKitModel('buildings/yellow/building_windmill_yellow.gltf'),
       loadKayKitModel('decoration/props/sack.gltf'),
@@ -483,7 +624,7 @@ export async function buildKayKitTerrainHex(terrain: TerrainType): Promise<THREE
 
     group.add(createWheatRing3D());
   } else if (terrain === 'ore') {
-    group.add(createCenterTokenPad(0x6b7788));
+    group.add(createCenterTokenPad(palette.padHex));
     const [rockA, rockC, stoneStack] = await Promise.all([
       loadKayKitModel('decoration/nature/rock_single_A.gltf'),
       loadKayKitModel('decoration/nature/rock_single_C.gltf'),

@@ -15,9 +15,11 @@ import {
 import {
   buildKayKitTerrainHex,
   createHarborBadgeSprite,
+  createMedievalRoadBridge3D,
   createMedievalSailboat3D,
   createNumberTokenMesh,
   createRobberPawn3D,
+  createWoodenPlankPier3D,
   getKayKitBuildingPath,
   KAYKIT_HEX_RADIUS,
   loadKayKitModel,
@@ -639,71 +641,62 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
     }
   }, [tiles, rolledSum, robberActionSeq, showEmptyFrameOnly, hexRadius, qOffset, worldScale]);
 
-  // ==================== 4. VẼ CẢNG BIỂN 3D KAYKIT (CẦU TÀU + BIỂN HIỆU) ====================
+  // ==================== 4. VẼ CẢNG BIỂN 3D (2 CẦU VÁN GỖ BẮC RA 1 THUYỀN GHI TỶ LỆ ĐỔI) ====================
   useEffect(() => {
     const ctx = threeRef.current;
     if (!ctx) return;
-    let cancelled = false;
     const ownedSet = new Set(ownedHarborIds);
 
-    const buildHarbors = async () => {
-      ctx.harborsLayer.clear();
-      const pierMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
+    ctx.harborsLayer.clear();
 
-      for (const h of graph.harbors) {
-        const isOwned = ownedSet.has(h.id);
-        const dockX = h.dockCenter.x * worldScale;
-        const dockZ = h.dockCenter.y * worldScale;
-        const v1X = h.v1.x * worldScale;
-        const v1Z = h.v1.y * worldScale;
-        const v2X = h.v2.x * worldScale;
-        const v2Z = h.v2.y * worldScale;
+    for (const h of graph.harbors) {
+      const isOwned = ownedSet.has(h.id);
+      const dockX = h.dockCenter.x * worldScale;
+      const dockZ = h.dockCenter.y * worldScale;
+      const v1X = h.v1.x * worldScale;
+      const v1Z = h.v1.y * worldScale;
+      const v2X = h.v2.x * worldScale;
+      const v2Z = h.v2.y * worldScale;
 
-        const hGroup = new THREE.Group();
+      const harborGroup = new THREE.Group();
 
-        // 2 cầu gỗ nối từ 2 đỉnh bờ biển ra bến cảng
-        for (const [vx, vz] of [
-          [v1X, v1Z],
-          [v2X, v2Z],
-        ]) {
-          const dx = dockX - vx;
-          const dz = dockZ - vz;
-          const len = Math.hypot(dx, dz);
-          const bridge = new THREE.Mesh(
-            new THREE.BoxGeometry(0.11, 0.07, len),
-            isOwned
-              ? new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.6 })
-              : pierMat,
-          );
-          bridge.position.set((vx + dockX) / 2, -0.05, (vz + dockZ) / 2);
-          bridge.rotation.y = Math.atan2(dx, dz);
-          bridge.castShadow = true;
-          hGroup.add(bridge);
-        }
-
-        // Bến cảng KayKit + Biển hiệu tỷ lệ 2:1 / 3:1
-        const crate = await loadKayKitModel('decoration/props/crate_A_big.gltf');
-        if (cancelled) return;
-        crate.scale.setScalar(0.58);
-        crate.position.set(dockX, -0.14, dockZ);
-        hGroup.add(crate);
-
-        const label =
-          h.type === 'generic'
-            ? '3:1 ?'
-            : `2:1 ${RESOURCE_META[h.type].shortLabel.toUpperCase()}`;
-        const badge = createHarborBadgeSprite(label, isOwned);
-        badge.position.set(dockX, 0.56, dockZ);
-        hGroup.add(badge);
-
-        ctx.harborsLayer.add(hGroup);
+      // 2 cầu ván gỗ bắc từ 2 đỉnh bờ biển ra ngoài chiếc thuyền cảng
+      for (const [vx, vz] of [
+        [v1X, v1Z],
+        [v2X, v2Z],
+      ]) {
+        const dx = dockX - vx;
+        const dz = dockZ - vz;
+        const len = Math.hypot(dx, dz);
+        const pier = createWoodenPlankPier3D(len, isOwned);
+        pier.position.set((vx + dockX) / 2, -0.06, (vz + dockZ) / 2);
+        pier.rotation.y = Math.atan2(dx, dz);
+        harborGroup.add(pier);
       }
-    };
 
-    buildHarbors();
-    return () => {
-      cancelled = true;
-    };
+      // Chiếc thuyền thương buôn 3D neo ngay đầu 2 cầu ván
+      const sailHex =
+        h.type === 'generic'
+          ? 0xfef3c7
+          : new THREE.Color(RESOURCE_META[h.type].accentHex).getHex();
+      const tradeBoat = createMedievalSailboat3D(sailHex);
+      tradeBoat.scale.setScalar(0.9);
+      tradeBoat.position.set(dockX, -0.24, dockZ);
+      // Hướng mũi thuyền dọc theo bờ biển trông tự nhiên
+      tradeBoat.rotation.y = Math.atan2(v2X - v1X, v2Z - v1Z);
+      harborGroup.add(tradeBoat);
+
+      // Biển hiệu tỷ lệ đổi 3:1 / 2:1 gắn ngay phía trên chiếc thuyền
+      const label =
+        h.type === 'generic'
+          ? '3:1 ?'
+          : `2:1 ${RESOURCE_META[h.type].shortLabel.toUpperCase()}`;
+      const badge = createHarborBadgeSprite(label, isOwned);
+      badge.position.set(dockX, 0.82, dockZ);
+      harborGroup.add(badge);
+
+      ctx.harborsLayer.add(harborGroup);
+    }
   }, [graph.harbors, ownedHarborIds, worldScale]);
 
   // ==================== 5. VẼ NHÀ, THÀNH PHỐ (KAYKIT GLTF) & ĐƯỜNG 3D + ĐIỂM CHỌN TƯƠNG TÁC ====================
@@ -741,7 +734,7 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         return;
       }
 
-      // 1. Vẽ Con Đường 3D đã xây
+      // 1. Vẽ Con Đường 3D dạng Cầu Gỗ Trung Cổ (đồng bộ phong cách nhà & lâu đài KayKit!)
       for (const r of roads) {
         const edge = edgeById.get(r.edgeId);
         if (!edge) continue;
@@ -751,29 +744,17 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         const z2 = edge.y2 * worldScale;
         const dx = x2 - x1;
         const dz = z2 - z1;
-        const len = Math.max(0.2, Math.hypot(dx, dz) - 0.24);
+        const len = Math.max(0.28, Math.hypot(dx, dz) - 0.22);
 
-        const roadGroup = new THREE.Group();
-        const beam = new THREE.Mesh(
-          new THREE.BoxGeometry(0.15, 0.11, len),
-          new THREE.MeshStandardMaterial({
-            color: PLAYER_COLOR_HEX[r.playerColor],
-            roughness: 0.42,
-            metalness: 0.15,
-          }),
-        );
-        beam.castShadow = true;
-        beam.receiveShadow = true;
-        roadGroup.add(beam);
-
-        const targetY = 0.065;
+        const roadBridge = createMedievalRoadBridge3D(len, PLAYER_COLOR_HEX[r.playerColor]);
+        const targetY = 0.01;
         const isNew = r.actionSeq === latestActionSeq;
-        roadGroup.position.set((x1 + x2) / 2, isNew ? 2.4 : targetY, (z1 + z2) / 2);
-        roadGroup.rotation.y = Math.atan2(dx, dz);
-        ctx.piecesLayer.add(roadGroup);
+        roadBridge.position.set((x1 + x2) / 2, isNew ? 2.4 : targetY, (z1 + z2) / 2);
+        roadBridge.rotation.y = Math.atan2(dx, dz);
+        ctx.piecesLayer.add(roadBridge);
 
         if (isNew) {
-          ctx.animatedDrops.push({ obj: roadGroup, startY: 2.4, targetY, t: 0 });
+          ctx.animatedDrops.push({ obj: roadBridge, startY: 2.4, targetY, t: 0 });
         }
       }
 
