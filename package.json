@@ -1,0 +1,16 @@
+{
+  "name": "webboardgame-by-zet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Nền tảng Web Boardgame trực tuyến miễn phí (Game đầu tiên: Catan bản tối đa 6 người)",
+  "workspaces": [
+    "packages/shared",
+    "packages/client",
+    "packages/server"
+  ],
+  "scripts": {
+    "dev:client": "npm run dev --workspace=packages/client",
+    "dev:server": "npm run dev --workspace=packages/server",
+    "build": "npm run build --workspaces --if-present"
+  }
+}

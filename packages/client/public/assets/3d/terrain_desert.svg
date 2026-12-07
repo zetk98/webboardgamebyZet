@@ -1,0 +1,66 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="skySand" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="48%" stop-color="#EAB354"/>
+      <stop offset="100%" stop-color="#B4712B"/>
+    </linearGradient>
+    <linearGradient id="duneLit" x1="120" y1="140" x2="380" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF3C7"/>
+      <stop offset="55%" stop-color="#F5C469"/>
+      <stop offset="100%" stop-color="#C98234"/>
+    </linearGradient>
+    <linearGradient id="duneShadow" x1="80" y1="220" x2="460" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C57D30"/>
+      <stop offset="100%" stop-color="#7C4314"/>
+    </linearGradient>
+    <radialGradient id="oasisWater" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="62%" stop-color="#0284C7"/>
+      <stop offset="100%" stop-color="#0C4A6E"/>
+    </radialGradient>
+    <filter id="softDrop" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#451A03" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#skySand)"/>
+
+  <!-- Đồi cát xa nổi khối 3D -->
+  <path d="M0 210 Q140 120 280 195 T512 170 L512 512 L0 512 Z" fill="url(#duneShadow)"/>
+  <path d="M0 210 Q140 120 265 190 L240 360 L0 360 Z" fill="url(#duneLit)"/>
+
+  <!-- Đồi cát trung tâm uốn lượn 3D -->
+  <path d="M-20 310 Q170 215 340 295 T530 275 L530 512 L-20 512 Z" fill="#9A581C"/>
+  <path d="M-20 310 Q170 215 335 292 Q210 385 -20 430 Z" fill="url(#duneLit)"/>
+
+  <!-- Hồ ốc đảo ngọc bích 3D -->
+  <g filter="url(#softDrop)">
+    <ellipse cx="305" cy="308" rx="92" ry="48" fill="#D99B4E"/>
+    <ellipse cx="305" cy="306" rx="80" ry="39" fill="url(#oasisWater)"/>
+    <ellipse cx="285" cy="296" rx="34" ry="12" fill="#CFFAFE" fill-opacity="0.45"/>
+  </g>
+
+  <!-- Tảng đá sa thạch 3D -->
+  <g filter="url(#softDrop)">
+    <polygon points="150,295 182,258 218,272 225,305 162,312" fill="#D99B52"/>
+    <polygon points="182,258 218,272 225,305 190,308" fill="#9A5B25"/>
+  </g>
+
+  <!-- Cây cọ ốc đảo 3D -->
+  <g filter="url(#softDrop)">
+    <path d="M222 302 Q208 240 232 186" stroke="#78350F" stroke-width="14" stroke-linecap="round"/>
+    <path d="M224 300 Q211 240 234 188" stroke="#A16207" stroke-width="6" stroke-linecap="round"/>
+    <path d="M232 186 Q180 165 162 198 Q198 192 232 186 Z" fill="#15803D"/>
+    <path d="M232 186 Q195 138 232 128 Q242 158 232 186 Z" fill="#22C55E"/>
+    <path d="M232 186 Q285 152 298 188 Q265 190 232 186 Z" fill="#16A34A"/>
+    <path d="M232 186 Q275 202 268 232 Q245 212 232 186 Z" fill="#15803D"/>
+    <path d="M232 186 Q192 204 188 234 Q215 214 232 186 Z" fill="#22C55E"/>
+  </g>
+
+  <!-- Xương rồng Saguaro 3D -->
+  <g filter="url(#softDrop)">
+    <path d="M118 356 L118 262 M118 312 L92 312 L92 280 M118 298 L142 298 L142 270" stroke="#166534" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M115 354 L115 264" stroke="#4ADE80" stroke-width="4" stroke-linecap="round"/>
+  </g>
+</svg>
