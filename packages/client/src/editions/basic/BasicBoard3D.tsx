@@ -20,10 +20,9 @@ import {
   createNumberTokenMesh,
   createRobberPawn3D,
   createWoodenPlankPier3D,
-  getKayKitBuildingPath,
   KAYKIT_HEX_RADIUS,
   loadKayKitModel,
-  tintModel,
+  loadTeamKayKitBuilding,
 } from './kaykitAssetLoader';
 
 export type BoardActionMode = 'none' | 'road' | 'settlement' | 'city' | 'robber';
@@ -496,8 +495,14 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         if (d > maxR) maxR = d;
       }
 
-      // Thả 5 chiếc thuyền buồm 3D bơi vòng quanh vùng biển ngoài cảng
-      const sailColors = [0xfffbeb, 0xfef08a, 0xfecaca, 0xbae6fd, 0xfde68a];
+      // Thả 5 chiếc thuyền buồm 3D mang màu sắc các đội bơi vòng quanh vùng biển ngoài cảng
+      const sailColors = [
+        PLAYER_COLOR_HEX.red,
+        PLAYER_COLOR_HEX.blue,
+        PLAYER_COLOR_HEX.orange,
+        PLAYER_COLOR_HEX.white,
+        '#FACC15',
+      ];
       const boatConfigs = [
         { rx: maxR + 2.55, rz: maxR + 2.25, speed: 0.16, phase: 0.3, dir: 1 as const },
         { rx: maxR + 3.05, rz: maxR + 2.7, speed: 0.13, phase: 2.1, dir: -1 as const },
@@ -506,7 +511,8 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         { rx: maxR + 2.35, rz: maxR + 2.85, speed: 0.17, phase: 1.15, dir: 1 as const },
       ];
       boatConfigs.forEach((bc, idx) => {
-        const boatMesh = createMedievalSailboat3D(sailColors[idx % sailColors.length]);
+        const cHex = sailColors[idx % sailColors.length];
+        const boatMesh = createMedievalSailboat3D(cHex, cHex);
         boatMesh.scale.setScalar(0.82 + (idx % 2) * 0.12);
         ctx.boatsLayer.add(boatMesh);
         ctx.boatsList.push({
@@ -641,7 +647,7 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
     }
   }, [tiles, rolledSum, robberActionSeq, showEmptyFrameOnly, hexRadius, qOffset, worldScale]);
 
-  // ==================== 4. VẼ CẢNG BIỂN 3D (2 CẦU VÁN GỖ BẮC RA 1 THUYỀN GHI TỶ LỆ ĐỔI) ====================
+  // ==================== 4. VẼ CẢNG BIỂN 3D (2 CẦU VÁN GỖ BẮC RA 1 THUYỀN ĐỔI MÀU THEO CHỦ CẢNG) ====================
   useEffect(() => {
     const ctx = threeRef.current;
     if (!ctx) return;
@@ -650,7 +656,12 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
     ctx.harborsLayer.clear();
 
     for (const h of graph.harbors) {
-      const isOwned = ownedSet.has(h.id);
+      const isOwnedByMe = ownedSet.has(h.id);
+      const ownerBuilding = buildings.find(
+        (b) => b.vertexId === h.v1Id || b.vertexId === h.v2Id,
+      );
+      const ownerColorHex = ownerBuilding ? PLAYER_COLOR_HEX[ownerBuilding.playerColor] : null;
+
       const dockX = h.dockCenter.x * worldScale;
       const dockZ = h.dockCenter.y * worldScale;
       const v1X = h.v1.x * worldScale;
@@ -668,21 +679,20 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         const dx = dockX - vx;
         const dz = dockZ - vz;
         const len = Math.hypot(dx, dz);
-        const pier = createWoodenPlankPier3D(len, isOwned);
+        const pier = createWoodenPlankPier3D(len, ownerColorHex);
         pier.position.set((vx + dockX) / 2, -0.06, (vz + dockZ) / 2);
         pier.rotation.y = Math.atan2(dx, dz);
         harborGroup.add(pier);
       }
 
-      // Chiếc thuyền thương buôn 3D neo ngay đầu 2 cầu ván
+      // Chiếc thuyền thương buôn 3D (nếu có người chiếm cảng -> cánh buồm & cờ đổi đúng màu người đó!)
       const sailHex =
-        h.type === 'generic'
-          ? 0xfef3c7
-          : new THREE.Color(RESOURCE_META[h.type].accentHex).getHex();
-      const tradeBoat = createMedievalSailboat3D(sailHex);
+        ownerColorHex ??
+        (h.type === 'generic' ? '#FEF3C7' : RESOURCE_META[h.type].accentHex);
+      const pennantHex = ownerColorHex ?? '#F59E0B';
+      const tradeBoat = createMedievalSailboat3D(sailHex, pennantHex);
       tradeBoat.scale.setScalar(0.9);
       tradeBoat.position.set(dockX, -0.24, dockZ);
-      // Hướng mũi thuyền dọc theo bờ biển trông tự nhiên
       tradeBoat.rotation.y = Math.atan2(v2X - v1X, v2Z - v1Z);
       harborGroup.add(tradeBoat);
 
@@ -691,13 +701,13 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         h.type === 'generic'
           ? '3:1 ?'
           : `2:1 ${RESOURCE_META[h.type].shortLabel.toUpperCase()}`;
-      const badge = createHarborBadgeSprite(label, isOwned);
+      const badge = createHarborBadgeSprite(label, isOwnedByMe);
       badge.position.set(dockX, 0.82, dockZ);
       harborGroup.add(badge);
 
       ctx.harborsLayer.add(harborGroup);
     }
-  }, [graph.harbors, ownedHarborIds, worldScale]);
+  }, [graph.harbors, ownedHarborIds, buildings, worldScale]);
 
   // ==================== 5. VẼ NHÀ, THÀNH PHỐ (KAYKIT GLTF) & ĐƯỜNG 3D + ĐIỂM CHỌN TƯƠNG TÁC ====================
   useEffect(() => {
@@ -758,26 +768,24 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         }
       }
 
-      // 2. Vẽ Khu Định Cư (KayKit House) & Thành Phố (KayKit Castle) đã xây
+      // 2. Vẽ Khu Định Cư (KayKit House) & Thành Phố (KayKit Castle) với mái nhà đổi đúng màu người chơi!
       const buildingPromises = buildings.map(async (b) => {
         const v = vertexById.get(b.vertexId);
         if (!v) return null;
 
-        const spec = getKayKitBuildingPath(b.kind, b.playerColor);
-        const model = await loadKayKitModel(spec.path);
-        if (spec.tint) tintModel(model, spec.tint.hex, spec.tint.strength);
+        const model = await loadTeamKayKitBuilding(b.kind, b.playerColor);
 
         const wrapper = new THREE.Group();
-        // Đế tròn màu đội dưới chân công trình để dễ phân biệt màu người chơi từ trên cao
+        // Đế tròn màu đội dưới chân công trình
         const plinth = new THREE.Mesh(
-          new THREE.CylinderGeometry(b.kind === 'city' ? 0.34 : 0.27, 0.36, 0.08, 20),
+          new THREE.CylinderGeometry(b.kind === 'city' ? 0.32 : 0.25, 0.34, 0.075, 20),
           new THREE.MeshStandardMaterial({
             color: PLAYER_COLOR_HEX[b.playerColor],
             roughness: 0.4,
             metalness: 0.2,
           }),
         );
-        plinth.position.y = 0.04;
+        plinth.position.y = 0.038;
         plinth.receiveShadow = true;
         wrapper.add(plinth);
 
@@ -789,17 +797,17 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         const isNew = b.actionSeq === latestActionSeq;
         wrapper.position.set(v.x * worldScale, isNew ? 2.8 : targetY, v.y * worldScale);
 
-        // Nếu đang ở chế độ nâng cấp Thành Phố & đỉnh này hợp lệ -> gắn vòng sáng tím click được!
+        // Nếu đang ở chế độ nâng cấp Thành Phố & đỉnh này hợp lệ -> gắn vòng sáng tím gọn gàng
         if (actionMode === 'city' && legalCitySet.has(b.vertexId)) {
           const ring = new THREE.Mesh(
-            new THREE.RingGeometry(0.36, 0.5, 24),
+            new THREE.RingGeometry(0.28, 0.36, 24),
             new THREE.MeshBasicMaterial({
               color: 0xc084fc,
               side: THREE.DoubleSide,
             }),
           );
           ring.rotation.x = -Math.PI / 2;
-          ring.position.y = 0.14;
+          ring.position.y = 0.12;
           wrapper.add(ring);
 
           wrapper.userData.clickTarget = {
@@ -860,31 +868,38 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         }
       }
 
-      // 4. Điểm chọn xây Nhà hợp lệ (ngọc xanh lá nổi 3D) & chấm đỏ bị khóa luật khoảng cách
+      // 4. Điểm chọn xây Nhà tinh gọn vừa mắt (kèm vùng bấm ẩn dễ click) & chấm đỏ khóa luật nhỏ gọn
       if (actionMode === 'settlement') {
         const settleMat = new THREE.MeshStandardMaterial({
           color: 0x34d399,
           emissive: 0x10b981,
-          emissiveIntensity: 0.9,
+          emissiveIntensity: 0.85,
+        });
+        const hitMat = new THREE.MeshBasicMaterial({
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
         });
         const blockedMat = new THREE.MeshBasicMaterial({
           color: 0xef4444,
           transparent: true,
-          opacity: 0.55,
+          opacity: 0.42,
         });
 
         for (const v of graph.vertices) {
           if (legalSettleSet.has(v.id)) {
             const spot = new THREE.Group();
-            const orb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 14), settleMat);
-            orb.position.y = 0.22;
+            const hitbox = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), hitMat);
+            hitbox.position.y = 0.12;
+            const orb = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 12), settleMat);
+            orb.position.y = 0.11;
             const ring = new THREE.Mesh(
-              new THREE.RingGeometry(0.22, 0.31, 20),
+              new THREE.RingGeometry(0.11, 0.15, 20),
               new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
             );
             ring.rotation.x = -Math.PI / 2;
-            ring.position.y = 0.08;
-            spot.add(orb, ring);
+            ring.position.y = 0.04;
+            spot.add(hitbox, orb, ring);
             spot.position.set(v.x * worldScale, 0, v.y * worldScale);
             spot.userData.pulseMarker = true;
             spot.userData.clickTarget = {
@@ -894,8 +909,8 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
             ctx.markersLayer.add(spot);
             nextInteractives.push(spot);
           } else if (distanceBlockedSet.has(v.id)) {
-            const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 14), blockedMat);
-            dot.position.set(v.x * worldScale, 0.08, v.y * worldScale);
+            const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.025, 12), blockedMat);
+            dot.position.set(v.x * worldScale, 0.05, v.y * worldScale);
             ctx.markersLayer.add(dot);
           }
         }
