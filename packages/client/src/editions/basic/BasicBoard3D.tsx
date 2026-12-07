@@ -1,27 +1,27 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   axialToPixel,
   BoardGraph,
   computeCoordsHorizontalOffset,
-  getRegularHexVertices,
   HexTile,
   PlacedBuilding,
   PlacedRoad,
   PLAYER_COLOR_HEX,
   PlayerColor,
   RESOURCE_META,
-  ResourceType,
-  TerrainType,
 } from '@zet/shared';
 import {
-  CityPiece3D,
-  HarborPort3D,
-  RoadPiece3D,
-  RobberPiece3D,
-  SettlementPiece3D,
-} from '../../components/common/BoardPieces3D';
-import { TERRAIN_3D_IMAGE } from '../../components/common/ResourceCard3D';
-import { TerrainIllustration } from '../../components/common/TerrainArt';
+  buildKayKitTerrainHex,
+  createHarborBadgeSprite,
+  createNumberTokenMesh,
+  createRobberPawn3D,
+  getKayKitBuildingPath,
+  KAYKIT_HEX_RADIUS,
+  loadKayKitModel,
+  tintModel,
+} from './kaykitAssetLoader';
 
 export type BoardActionMode = 'none' | 'road' | 'settlement' | 'city' | 'robber';
 
@@ -52,33 +52,20 @@ interface BasicBoard3DProps {
   onMoveRobber?: (tileId: string) => void;
 }
 
-const TERRAIN_BASE_STYLE: Record<
-  TerrainType,
-  { id: string; c1: string; c2: string; wallHex: string }
-> = {
-  wood: { id: 'grad_wood', c1: '#237A54', c2: '#134630', wallHex: '#3B2818' },
-  brick: { id: 'grad_brick', c1: '#C8522E', c2: '#842E14', wallHex: '#592313' },
-  sheep: { id: 'grad_sheep', c1: '#64BE77', c2: '#357E48', wallHex: '#3E301E' },
-  wheat: { id: 'grad_wheat', c1: '#EAB333', c2: '#A96F12', wallHex: '#5C3A16' },
-  ore: { id: 'grad_ore', c1: '#64748B', c2: '#334155', wallHex: '#283244' },
-  desert: { id: 'grad_desert', c1: '#E2C28E', c2: '#B58B52', wallHex: '#6B4C2B' },
-};
-
-function getProbabilityPips(num: number): number {
-  const map: Record<number, number> = {
-    2: 1,
-    12: 1,
-    3: 2,
-    11: 2,
-    4: 3,
-    10: 3,
-    5: 4,
-    9: 4,
-    6: 5,
-    8: 5,
-  };
-  return map[num] ?? 0;
+interface ClickTargetData {
+  kind: 'tile' | 'vertex_settlement' | 'vertex_city' | 'edge_road';
+  id: string;
+  tile?: HexTile;
 }
+
+const AXIAL_DIRS = [
+  { q: 1, r: 0 },
+  { q: -1, r: 0 },
+  { q: 0, r: 1 },
+  { q: 0, r: -1 },
+  { q: 1, r: -1 },
+  { q: -1, r: 1 },
+];
 
 export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
   tiles,
@@ -106,668 +93,840 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
   onUpgradeCity,
   onMoveRobber,
 }) => {
-  const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
-  const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
-  const [hoveredVertexId, setHoveredVertexId] = useState<string | null>(null);
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const [cameraTiltLabel, setCameraTiltLabel] = useState<'3D' | 'Cao' | 'Nghiêng'>('3D');
+  const [zoomPct, setZoomPct] = useState<number>(100);
+  const [isLoadingModels, setIsLoadingModels] = useState(true);
 
-  const [zoom, setZoom] = useState<number>(1.02);
-  const [tiltDeg, setTiltDeg] = useState<number>(24);
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: -24 });
+  // Refs tới scene layers để cập nhật mượt mà không cần khởi tạo lại WebGLRenderer!
+  const threeRef = useRef<{
+    renderer: THREE.WebGLRenderer;
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    controls: OrbitControls;
+    tilesLayer: THREE.Group;
+    waterLayer: THREE.Group;
+    harborsLayer: THREE.Group;
+    piecesLayer: THREE.Group;
+    markersLayer: THREE.Group;
+    robberLayer: THREE.Group;
+    tileMeshesById: Map<string, THREE.Group>;
+    interactiveMeshes: THREE.Object3D[];
+    hoveredMesh: THREE.Object3D | null;
+    animatedDrops: Array<{ obj: THREE.Object3D; startY: number; targetY: number; t: number }>;
+    baseDistance: number;
+  } | null>(null);
 
-  const dragRef = useRef<{
-    dragging: boolean;
-    moved: boolean;
-    startX: number;
-    startY: number;
-    originX: number;
-    originY: number;
-  }>({
-    dragging: false,
-    moved: false,
-    startX: 0,
-    startY: 0,
-    originX: 0,
-    originY: -24,
+  const callbacksRef = useRef({
+    onSelectTile,
+    onPlaceRoad,
+    onPlaceSettlement,
+    onUpgradeCity,
+    onMoveRobber,
+    actionMode,
   });
+  callbacksRef.current = {
+    onSelectTile,
+    onPlaceRoad,
+    onPlaceSettlement,
+    onUpgradeCity,
+    onMoveRobber,
+    actionMode,
+  };
 
-  const { vertices, edges, harbors, vertexNeighbors } = graph;
+  const harvestRef = useRef({ harvestHighlightActive, rolledSum });
+  harvestRef.current = { harvestHighlightActive, rolledSum };
 
-  const roadByEdge = useMemo(() => {
-    const m = new Map<string, PlacedRoad>();
-    roads.forEach((r) => m.set(r.edgeId, r));
-    return m;
-  }, [roads]);
-
-  const buildingByVertex = useMemo(() => {
-    const m = new Map<string, PlacedBuilding>();
-    buildings.forEach((b) => m.set(b.vertexId, b));
-    return m;
-  }, [buildings]);
-
-  const legalRoadSet = useMemo(() => new Set(legalRoadEdgeIds), [legalRoadEdgeIds]);
-  const legalSettlementSet = useMemo(
-    () => new Set(legalSettlementVertexIds),
-    [legalSettlementVertexIds],
-  );
-  const legalCitySet = useMemo(() => new Set(legalCityVertexIds), [legalCityVertexIds]);
-  const ownedHarborSet = useMemo(() => new Set(ownedHarborIds), [ownedHarborIds]);
-
-  // Luật Khoảng Cách: Tùy theo cấu hình Luật của Admin (mặc định chỉ chặn sát nhà ĐỐI THỦ, nhà cùng đội được xây!)
-  const distanceBlockedSet = useMemo(() => {
-    const s = new Set<string>();
-    for (const b of buildings) {
-      if (allowSameTeamAdjacent && b.playerId === activePlayerId) continue;
-      const neighbors = vertexNeighbors[b.vertexId] ?? [];
-      for (const nId of neighbors) {
-        if (!buildingByVertex.has(nId)) s.add(nId);
-      }
-    }
-    return s;
-  }, [buildings, activePlayerId, allowSameTeamAdjacent, vertexNeighbors, buildingByVertex]);
-
+  const worldScale = KAYKIT_HEX_RADIUS / (hexRadius || 54);
   const qOffset = useMemo(
     () => computeCoordsHorizontalOffset(tiles.map((t) => t.coord)),
     [tiles],
   );
 
-  // Tự động co giãn khung biển gỗ 3D vừa vặn với mọi kích thước cạnh Map (Cạnh 2, 3, 4, 5...)
-  const { seaOuterR, seaInnerR, viewRadius } = useMemo(() => {
-    let maxDist = 180;
-    for (const v of vertices) {
-      const d = Math.hypot(v.x, v.y);
-      if (d > maxDist) maxDist = d;
-    }
-    const inner = Math.max(260, Math.round(maxDist + hexRadius * 1.15));
-    const outer = inner + 22;
-    return { seaOuterR: outer, seaInnerR: inner, viewRadius: outer + 42 };
-  }, [vertices, hexRadius]);
-
-  const unitClipVertices = useMemo(
-    () => getRegularHexVertices(0, 0, hexRadius - 2.2),
-    [hexRadius],
-  );
-  const unitClipPoints = useMemo(
-    () => unitClipVertices.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' '),
-    [unitClipVertices],
+  // Khóa duy nhất khi bản đồ đổi sang map mới
+  const boardLayoutKey = useMemo(
+    () => tiles.map((t) => `${t.id}:${t.terrain}:${t.numberToken}`).join('|'),
+    [tiles],
   );
 
-  const seaOuterPoints = Array.from({ length: 6 })
-    .map((_, i) => {
-      const a = (60 * i * Math.PI) / 180;
-      return `${(seaOuterR * Math.cos(a)).toFixed(1)},${(seaOuterR * Math.sin(a)).toFixed(1)}`;
-    })
-    .join(' ');
+  // ==================== 1. KHỞI TẠO WEBGL SCENE, ÁNH SÁNG & ORBIT CONTROLS ====================
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
 
-  const seaBaseExtrudePoints = Array.from({ length: 6 })
-    .map((_, i) => {
-      const a = (60 * i * Math.PI) / 180;
-      return `${(seaOuterR * Math.cos(a)).toFixed(1)},${(seaOuterR * Math.sin(a) + 15).toFixed(1)}`;
-    })
-    .join(' ');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x071a30);
+    scene.fog = new THREE.FogExp2(0x071a30, 0.016);
 
-  const seaInnerPoints = Array.from({ length: 6 })
-    .map((_, i) => {
-      const a = (60 * i * Math.PI) / 180;
-      return `${(seaInnerR * Math.cos(a)).toFixed(1)},${(seaInnerR * Math.sin(a)).toFixed(1)}`;
-    })
-    .join(' ');
+    const width = container.clientWidth || 1000;
+    const height = container.clientHeight || 700;
 
-  // Các ô đang nổi cao 3D thu hoạch được đẩy lên vẽ sau để nổi bật đè trên các ô thường
-  const depthSortedTiles = useMemo(() => {
-    return [...tiles].sort((a, b) => {
-      const aHit =
-        harvestHighlightActive &&
-        rolledSum !== null &&
-        rolledSum !== 7 &&
-        a.numberToken === rolledSum &&
-        !a.hasRobber
-          ? 1
-          : 0;
-      const bHit =
-        harvestHighlightActive &&
-        rolledSum !== null &&
-        rolledSum !== 7 &&
-        b.numberToken === rolledSum &&
-        !b.hasRobber
-          ? 1
-          : 0;
-      if (aHit !== bHit) return aHit - bHit;
-      return a.coord.r - b.coord.r || a.coord.q - b.coord.q;
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.2, 160);
+    camera.position.set(0, 11.2, 12.6);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
     });
-  }, [tiles, harvestHighlightActive, rolledSum]);
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.09 : -0.09;
-    setZoom((z) => Math.min(2.25, Math.max(0.62, Number((z + delta).toFixed(2)))));
-  };
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.maxPolarAngle = Math.PI * 0.44;
+    controls.minPolarAngle = 0.18;
+    controls.minDistance = 6.5;
+    controls.maxDistance = 30;
+    controls.target.set(0, -0.35, 0.4);
+    controls.update();
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.button !== 0 && e.button !== 1) return;
-    dragRef.current = {
-      dragging: true,
-      moved: false,
-      startX: e.clientX,
-      startY: e.clientY,
-      originX: pan.x,
-      originY: pan.y,
+    // Hệ thống ánh sáng Hoàng hôn Địa Trung Hải làm nổi bật các khối KayKit 3D
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e3a5f, 0.95);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff5db, 1.95);
+    sunLight.position.set(11, 18, 9);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 2;
+    sunLight.shadow.camera.far = 48;
+    const d = 14;
+    sunLight.shadow.camera.left = -d;
+    sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d;
+    sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.bias = -0.0008;
+    scene.add(sunLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+    rimLight.position.set(-12, 8, -10);
+    scene.add(rimLight);
+
+    // Mặt biển đại dương vô tận bên dưới đảo lục giác KayKit
+    const oceanGeo = new THREE.CircleGeometry(65, 48);
+    const oceanMat = new THREE.MeshStandardMaterial({
+      color: 0x0b3b64,
+      roughness: 0.35,
+      metalness: 0.15,
+    });
+    const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+    oceanMesh.rotation.x = -Math.PI / 2;
+    oceanMesh.position.y = -0.36;
+    oceanMesh.receiveShadow = true;
+    scene.add(oceanMesh);
+
+    const waterLayer = new THREE.Group();
+    const tilesLayer = new THREE.Group();
+    const harborsLayer = new THREE.Group();
+    const piecesLayer = new THREE.Group();
+    const markersLayer = new THREE.Group();
+    const robberLayer = new THREE.Group();
+    scene.add(waterLayer, tilesLayer, harborsLayer, piecesLayer, markersLayer, robberLayer);
+
+    const stateObj = {
+      renderer,
+      scene,
+      camera,
+      controls,
+      tilesLayer,
+      waterLayer,
+      harborsLayer,
+      piecesLayer,
+      markersLayer,
+      robberLayer,
+      tileMeshesById: new Map<string, THREE.Group>(),
+      interactiveMeshes: [] as THREE.Object3D[],
+      hoveredMesh: null as THREE.Object3D | null,
+      animatedDrops: [] as Array<{
+        obj: THREE.Object3D;
+        startY: number;
+        targetY: number;
+        t: number;
+      }>,
+      baseDistance: 16.8,
     };
-  };
+    threeRef.current = stateObj;
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!dragRef.current.dragging) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
-    if (Math.hypot(dx, dy) > 4) dragRef.current.moved = true;
-    if (dragRef.current.moved) {
-      setPan({
-        x: Math.max(-380, Math.min(380, dragRef.current.originX + dx)),
-        y: Math.max(-300, Math.min(270, dragRef.current.originY + dy)),
+    // Raycaster xử lý Hover & Click chính xác (tách biệt Drag camera vs Click đặt quân)
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+
+    const getPointerNDC = (ev: PointerEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+    };
+
+    const findTargetData = (obj: THREE.Object3D | null): ClickTargetData | null => {
+      let curr: THREE.Object3D | null = obj;
+      while (curr) {
+        if (curr.userData?.clickTarget) {
+          return curr.userData.clickTarget as ClickTargetData;
+        }
+        curr = curr.parent;
+      }
+      return null;
+    };
+
+    const onPointerDown = (ev: PointerEvent) => {
+      downX = ev.clientX;
+      downY = ev.clientY;
+    };
+
+    const onPointerMove = (ev: PointerEvent) => {
+      getPointerNDC(ev);
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(stateObj.interactiveMeshes, true);
+      const hitObj = hits[0]?.object ?? null;
+      const target = findTargetData(hitObj);
+
+      if (stateObj.hoveredMesh && stateObj.hoveredMesh !== hitObj) {
+        stateObj.hoveredMesh.scale.setScalar(1);
+        stateObj.hoveredMesh = null;
+      }
+
+      if (target && target.kind !== 'tile') {
+        renderer.domElement.style.cursor = 'pointer';
+        let rootMarker: THREE.Object3D | null = hitObj;
+        while (rootMarker && !rootMarker.userData?.clickTarget) {
+          rootMarker = rootMarker.parent;
+        }
+        if (rootMarker) {
+          rootMarker.scale.setScalar(1.22);
+          stateObj.hoveredMesh = rootMarker;
+        }
+      } else if (target && target.kind === 'tile' && callbacksRef.current.actionMode === 'robber') {
+        renderer.domElement.style.cursor = 'pointer';
+      } else {
+        renderer.domElement.style.cursor = 'grab';
+      }
+    };
+
+    const onPointerUp = (ev: PointerEvent) => {
+      if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 6) return;
+      getPointerNDC(ev);
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(stateObj.interactiveMeshes, true);
+      if (hits.length === 0) return;
+
+      // Ưu tiên nhấn trúng điểm xây dựng (vertex/edge) trước rồi mới tới ô đất (tile)
+      let chosen: ClickTargetData | null = null;
+      for (const h of hits) {
+        const data = findTargetData(h.object);
+        if (!data) continue;
+        if (data.kind !== 'tile') {
+          chosen = data;
+          break;
+        }
+        if (!chosen) chosen = data;
+      }
+
+      if (!chosen) return;
+      const cb = callbacksRef.current;
+      if (chosen.kind === 'vertex_settlement') {
+        cb.onPlaceSettlement?.(chosen.id);
+      } else if (chosen.kind === 'vertex_city') {
+        cb.onUpgradeCity?.(chosen.id);
+      } else if (chosen.kind === 'edge_road') {
+        cb.onPlaceRoad?.(chosen.id);
+      } else if (chosen.kind === 'tile' && chosen.tile) {
+        if (cb.actionMode === 'robber' && !chosen.tile.hasRobber) {
+          cb.onMoveRobber?.(chosen.id);
+        } else {
+          cb.onSelectTile?.(chosen.tile);
+        }
+      }
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+    const onResize = () => {
+      if (!container) return;
+      const w = container.clientWidth || 1000;
+      const h = container.clientHeight || 700;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    window.addEventListener('resize', onResize);
+
+    // Vòng lặp Render 60fps: hiệu ứng nổi khối ô thu hoạch + quân cờ rơi mượt + nhịp thở điểm xây dựng
+    let rafId = 0;
+    const clock = new THREE.Clock();
+
+    const animate = () => {
+      rafId = requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+      const elapsed = clock.getElapsedTime();
+
+      controls.update();
+
+      const dist = camera.position.distanceTo(controls.target);
+      const pct = Math.round((stateObj.baseDistance / Math.max(4, dist)) * 100);
+      setZoomPct((prev) => (Math.abs(prev - pct) >= 3 ? pct : prev));
+
+      // Hiệu ứng ô trúng số xúc xắc nổi bổng 3D lên khỏi mặt biển!
+      const { harvestHighlightActive: activeHarvest, rolledSum: sumNow } = harvestRef.current;
+      stateObj.tileMeshesById.forEach((tileGroup) => {
+        const meta = tileGroup.userData.tileMeta as HexTile | undefined;
+        if (!meta) return;
+        const isHit =
+          activeHarvest &&
+          sumNow !== null &&
+          sumNow !== 7 &&
+          meta.numberToken === sumNow &&
+          !meta.hasRobber;
+        const targetY = isHit ? 0.52 + Math.sin(elapsed * 7) * 0.08 : 0;
+        tileGroup.position.y += (targetY - tileGroup.position.y) * Math.min(1, dt * 9);
       });
+
+      // Hiệu ứng rơi từ trên xuống cho Nhà, Đường, Thành Phố, Quân Cướp mới đặt
+      for (let i = stateObj.animatedDrops.length - 1; i >= 0; i--) {
+        const item = stateObj.animatedDrops[i];
+        item.t = Math.min(1, item.t + dt * 2.4);
+        const ease = 1 - Math.pow(1 - item.t, 3);
+        const bounce = Math.sin(item.t * Math.PI) * 0.14 * (1 - item.t);
+        item.obj.position.y = item.startY + (item.targetY - item.startY) * ease + bounce;
+        if (item.t >= 1) {
+          item.obj.position.y = item.targetY;
+          stateObj.animatedDrops.splice(i, 1);
+        }
+      }
+
+      // Nhịp nhấp nháy nhẹ trên các điểm đặt quân hợp lệ
+      stateObj.markersLayer.children.forEach((child, idx) => {
+        if (child !== stateObj.hoveredMesh && child.userData.pulseMarker) {
+          const s = 1 + Math.sin(elapsed * 4.5 + idx * 0.4) * 0.1;
+          child.scale.setScalar(s);
+        }
+      });
+
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', onResize);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      controls.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
+      threeRef.current = null;
+    };
+  }, []);
+
+  // ==================== 2. XÂY DỰNG ĐẢO KAYKIT 3D & VÒNG BIỂN KHI ĐỔI MAP ====================
+  useEffect(() => {
+    const ctx = threeRef.current;
+    if (!ctx) return;
+    let cancelled = false;
+    setIsLoadingModels(true);
+
+    const buildIsland = async () => {
+      ctx.tilesLayer.clear();
+      ctx.waterLayer.clear();
+      ctx.tileMeshesById.clear();
+
+      // Tự động căn khoảng cách camera vừa khít kích thước Map (2x2 -> 5x5)
+      let maxR = 4.5;
+      const landSet = new Set<string>();
+      for (const t of tiles) {
+        landSet.add(`${t.coord.q},${t.coord.r}`);
+        const p = axialToPixel(t.coord.q, t.coord.r, hexRadius, qOffset);
+        const d = Math.hypot(p.x * worldScale, p.y * worldScale);
+        if (d > maxR) maxR = d;
+      }
+
+      const idealDist = Math.max(12.5, maxR * 2.65);
+      ctx.baseDistance = idealDist;
+      ctx.camera.position.set(0, idealDist * 0.68, idealDist * 0.78);
+      ctx.controls.target.set(0, -0.3, 0.35);
+      ctx.controls.update();
+
+      // Sinh vòng ô nước biển KayKit bao quanh đảo
+      const waterCoords: Array<{ q: number; r: number }> = [];
+      const seenWater = new Set<string>(landSet);
+      for (const t of tiles) {
+        for (const dir of AXIAL_DIRS) {
+          const nq = t.coord.q + dir.q;
+          const nr = t.coord.r + dir.r;
+          const key = `${nq},${nr}`;
+          if (!seenWater.has(key)) {
+            seenWater.add(key);
+            waterCoords.push({ q: nq, r: nr });
+          }
+        }
+      }
+
+      const waterPromises = waterCoords.map(async (wc) => {
+        const wModel = await loadKayKitModel('tiles/base/hex_water.gltf');
+        const p = axialToPixel(wc.q, wc.r, hexRadius, qOffset);
+        wModel.position.set(p.x * worldScale, 0, p.y * worldScale);
+        return wModel;
+      });
+
+      const tilePromises = tiles.map(async (tile) => {
+        const group = showEmptyFrameOnly
+          ? await loadKayKitModel('tiles/base/hex_grass.gltf')
+          : await buildKayKitTerrainHex(tile.terrain);
+
+        const p = axialToPixel(tile.coord.q, tile.coord.r, hexRadius, qOffset);
+        group.position.set(p.x * worldScale, 0, p.y * worldScale);
+        group.userData.tileMeta = tile;
+        group.userData.clickTarget = {
+          kind: 'tile',
+          id: tile.id,
+          tile,
+        } satisfies ClickTargetData;
+
+        if (!showEmptyFrameOnly && tile.numberToken !== null) {
+          const token = createNumberTokenMesh(tile.numberToken, false);
+          token.position.set(0, 0.04, 0.44);
+          token.name = 'numberToken';
+          group.add(token);
+        }
+
+        return { tile, group };
+      });
+
+      const [waterModels, builtTiles] = await Promise.all([
+        Promise.all(waterPromises),
+        Promise.all(tilePromises),
+      ]);
+
+      if (cancelled) return;
+      waterModels.forEach((wm) => ctx.waterLayer.add(wm));
+      builtTiles.forEach(({ tile, group }) => {
+        ctx.tilesLayer.add(group);
+        ctx.tileMeshesById.set(tile.id, group);
+      });
+      setIsLoadingModels(false);
+    };
+
+    buildIsland();
+    return () => {
+      cancelled = true;
+    };
+  }, [boardLayoutKey, showEmptyFrameOnly, hexRadius, qOffset, worldScale, tiles]);
+
+  // ==================== 3. CẬP NHẬT ĐỒNG XU NỔI SÁNG KHI TRÚNG SỐ & QUÂN CƯỚP 3D ====================
+  useEffect(() => {
+    const ctx = threeRef.current;
+    if (!ctx) return;
+
+    // Cập nhật đồng xu số phát sáng vàng khi trúng xúc xắc
+    tiles.forEach((tile) => {
+      const group = ctx.tileMeshesById.get(tile.id);
+      if (!group) return;
+      group.userData.tileMeta = tile;
+      group.userData.clickTarget = {
+        kind: 'tile',
+        id: tile.id,
+        tile,
+      } satisfies ClickTargetData;
+
+      const oldToken = group.getObjectByName('numberToken');
+      if (oldToken) group.remove(oldToken);
+
+      if (!showEmptyFrameOnly && tile.numberToken !== null) {
+        const isRolled =
+          rolledSum !== null &&
+          rolledSum !== 7 &&
+          tile.numberToken === rolledSum &&
+          !tile.hasRobber;
+        const freshToken = createNumberTokenMesh(tile.numberToken, isRolled);
+        freshToken.position.set(0, 0.04, 0.44);
+        freshToken.name = 'numberToken';
+        group.add(freshToken);
+      }
+    });
+
+    // Vẽ Quân Cướp 3D đứng trên ô bị phong tỏa (có hiệu ứng rơi đập xuống khi di chuyển!)
+    ctx.robberLayer.clear();
+    const robberTile = tiles.find((t) => t.hasRobber);
+    if (robberTile && !showEmptyFrameOnly) {
+      const p = axialToPixel(robberTile.coord.q, robberTile.coord.r, hexRadius, qOffset);
+      const pawn = createRobberPawn3D();
+      const ox = robberTile.numberToken ? 0.36 : 0;
+      const oz = robberTile.numberToken ? -0.26 : 0;
+      const targetY = 0.02;
+      pawn.position.set(p.x * worldScale + ox, robberActionSeq > 0 ? 3.2 : targetY, p.y * worldScale + oz);
+      ctx.robberLayer.add(pawn);
+      if (robberActionSeq > 0) {
+        ctx.animatedDrops.push({ obj: pawn, startY: 3.2, targetY, t: 0 });
+      }
     }
+  }, [tiles, rolledSum, robberActionSeq, showEmptyFrameOnly, hexRadius, qOffset, worldScale]);
+
+  // ==================== 4. VẼ CẢNG BIỂN 3D KAYKIT (CẦU TÀU + BIỂN HIỆU) ====================
+  useEffect(() => {
+    const ctx = threeRef.current;
+    if (!ctx) return;
+    let cancelled = false;
+    const ownedSet = new Set(ownedHarborIds);
+
+    const buildHarbors = async () => {
+      ctx.harborsLayer.clear();
+      const pierMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
+
+      for (const h of graph.harbors) {
+        const isOwned = ownedSet.has(h.id);
+        const dockX = h.dockCenter.x * worldScale;
+        const dockZ = h.dockCenter.y * worldScale;
+        const v1X = h.v1.x * worldScale;
+        const v1Z = h.v1.y * worldScale;
+        const v2X = h.v2.x * worldScale;
+        const v2Z = h.v2.y * worldScale;
+
+        const hGroup = new THREE.Group();
+
+        // 2 cầu gỗ nối từ 2 đỉnh bờ biển ra bến cảng
+        for (const [vx, vz] of [
+          [v1X, v1Z],
+          [v2X, v2Z],
+        ]) {
+          const dx = dockX - vx;
+          const dz = dockZ - vz;
+          const len = Math.hypot(dx, dz);
+          const bridge = new THREE.Mesh(
+            new THREE.BoxGeometry(0.11, 0.07, len),
+            isOwned
+              ? new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.6 })
+              : pierMat,
+          );
+          bridge.position.set((vx + dockX) / 2, -0.05, (vz + dockZ) / 2);
+          bridge.rotation.y = Math.atan2(dx, dz);
+          bridge.castShadow = true;
+          hGroup.add(bridge);
+        }
+
+        // Bến cảng KayKit + Biển hiệu tỷ lệ 2:1 / 3:1
+        const crate = await loadKayKitModel('decoration/props/crate_A_big.gltf');
+        if (cancelled) return;
+        crate.scale.setScalar(0.58);
+        crate.position.set(dockX, -0.14, dockZ);
+        hGroup.add(crate);
+
+        const label =
+          h.type === 'generic'
+            ? '3:1 ?'
+            : `2:1 ${RESOURCE_META[h.type].shortLabel.toUpperCase()}`;
+        const badge = createHarborBadgeSprite(label, isOwned);
+        badge.position.set(dockX, 0.56, dockZ);
+        hGroup.add(badge);
+
+        ctx.harborsLayer.add(hGroup);
+      }
+    };
+
+    buildHarbors();
+    return () => {
+      cancelled = true;
+    };
+  }, [graph.harbors, ownedHarborIds, worldScale]);
+
+  // ==================== 5. VẼ NHÀ, THÀNH PHỐ (KAYKIT GLTF) & ĐƯỜNG 3D + ĐIỂM CHỌN TƯƠNG TÁC ====================
+  useEffect(() => {
+    const ctx = threeRef.current;
+    if (!ctx) return;
+    let cancelled = false;
+
+    const legalRoadSet = new Set(legalRoadEdgeIds);
+    const legalSettleSet = new Set(legalSettlementVertexIds);
+    const legalCitySet = new Set(legalCityVertexIds);
+    const buildingByVertex = new Map(buildings.map((b) => [b.vertexId, b]));
+    const vertexById = new Map(graph.vertices.map((v) => [v.id, v]));
+    const edgeById = new Map(graph.edges.map((e) => [e.id, e]));
+
+    const distanceBlockedSet = new Set<string>();
+    for (const b of buildings) {
+      if (allowSameTeamAdjacent && b.playerId === activePlayerId) continue;
+      const neighbors = graph.vertexNeighbors[b.vertexId] ?? [];
+      for (const nId of neighbors) {
+        if (!buildingByVertex.has(nId)) distanceBlockedSet.add(nId);
+      }
+    }
+
+    const rebuildPiecesAndMarkers = async () => {
+      ctx.piecesLayer.clear();
+      ctx.markersLayer.clear();
+      const nextInteractives: THREE.Object3D[] = [];
+
+      // Thêm toàn bộ ô đất vào danh sách Raycast (để chọn ô / đặt Quân Cướp)
+      ctx.tileMeshesById.forEach((tg) => nextInteractives.push(tg));
+
+      if (showEmptyFrameOnly) {
+        ctx.interactiveMeshes = nextInteractives;
+        return;
+      }
+
+      // 1. Vẽ Con Đường 3D đã xây
+      for (const r of roads) {
+        const edge = edgeById.get(r.edgeId);
+        if (!edge) continue;
+        const x1 = edge.x1 * worldScale;
+        const z1 = edge.y1 * worldScale;
+        const x2 = edge.x2 * worldScale;
+        const z2 = edge.y2 * worldScale;
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const len = Math.max(0.2, Math.hypot(dx, dz) - 0.24);
+
+        const roadGroup = new THREE.Group();
+        const beam = new THREE.Mesh(
+          new THREE.BoxGeometry(0.15, 0.11, len),
+          new THREE.MeshStandardMaterial({
+            color: PLAYER_COLOR_HEX[r.playerColor],
+            roughness: 0.42,
+            metalness: 0.15,
+          }),
+        );
+        beam.castShadow = true;
+        beam.receiveShadow = true;
+        roadGroup.add(beam);
+
+        const targetY = 0.065;
+        const isNew = r.actionSeq === latestActionSeq;
+        roadGroup.position.set((x1 + x2) / 2, isNew ? 2.4 : targetY, (z1 + z2) / 2);
+        roadGroup.rotation.y = Math.atan2(dx, dz);
+        ctx.piecesLayer.add(roadGroup);
+
+        if (isNew) {
+          ctx.animatedDrops.push({ obj: roadGroup, startY: 2.4, targetY, t: 0 });
+        }
+      }
+
+      // 2. Vẽ Khu Định Cư (KayKit House) & Thành Phố (KayKit Castle) đã xây
+      const buildingPromises = buildings.map(async (b) => {
+        const v = vertexById.get(b.vertexId);
+        if (!v) return null;
+
+        const spec = getKayKitBuildingPath(b.kind, b.playerColor);
+        const model = await loadKayKitModel(spec.path);
+        if (spec.tint) tintModel(model, spec.tint.hex, spec.tint.strength);
+
+        const wrapper = new THREE.Group();
+        // Đế tròn màu đội dưới chân công trình để dễ phân biệt màu người chơi từ trên cao
+        const plinth = new THREE.Mesh(
+          new THREE.CylinderGeometry(b.kind === 'city' ? 0.34 : 0.27, 0.36, 0.08, 20),
+          new THREE.MeshStandardMaterial({
+            color: PLAYER_COLOR_HEX[b.playerColor],
+            roughness: 0.4,
+            metalness: 0.2,
+          }),
+        );
+        plinth.position.y = 0.04;
+        plinth.receiveShadow = true;
+        wrapper.add(plinth);
+
+        model.scale.setScalar(b.kind === 'city' ? 0.29 : 0.62);
+        model.position.y = 0.07;
+        wrapper.add(model);
+
+        const targetY = 0.01;
+        const isNew = b.actionSeq === latestActionSeq;
+        wrapper.position.set(v.x * worldScale, isNew ? 2.8 : targetY, v.y * worldScale);
+
+        // Nếu đang ở chế độ nâng cấp Thành Phố & đỉnh này hợp lệ -> gắn vòng sáng tím click được!
+        if (actionMode === 'city' && legalCitySet.has(b.vertexId)) {
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(0.36, 0.5, 24),
+            new THREE.MeshBasicMaterial({
+              color: 0xc084fc,
+              side: THREE.DoubleSide,
+            }),
+          );
+          ring.rotation.x = -Math.PI / 2;
+          ring.position.y = 0.14;
+          wrapper.add(ring);
+
+          wrapper.userData.clickTarget = {
+            kind: 'vertex_city',
+            id: b.vertexId,
+          } satisfies ClickTargetData;
+          nextInteractives.push(wrapper);
+        }
+
+        return { wrapper, isNew, targetY };
+      });
+
+      const builtPieces = await Promise.all(buildingPromises);
+      if (cancelled) return;
+      builtPieces.forEach((item) => {
+        if (!item) return;
+        ctx.piecesLayer.add(item.wrapper);
+        if (item.isNew) {
+          ctx.animatedDrops.push({
+            obj: item.wrapper,
+            startY: 2.8,
+            targetY: item.targetY,
+            t: 0,
+          });
+        }
+      });
+
+      // 3. Điểm chọn xây Đường hợp lệ (vạch phát sáng vàng)
+      if (actionMode === 'road') {
+        const edgeMat = new THREE.MeshStandardMaterial({
+          color: 0xfde047,
+          emissive: 0xf59e0b,
+          emissiveIntensity: 0.85,
+          transparent: true,
+          opacity: 0.9,
+        });
+        for (const eId of legalRoadSet) {
+          const edge = edgeById.get(eId);
+          if (!edge) continue;
+          const x1 = edge.x1 * worldScale;
+          const z1 = edge.y1 * worldScale;
+          const x2 = edge.x2 * worldScale;
+          const z2 = edge.y2 * worldScale;
+          const dx = x2 - x1;
+          const dz = z2 - z1;
+          const len = Math.max(0.25, Math.hypot(dx, dz) - 0.18);
+
+          const marker = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, len), edgeMat);
+          marker.position.set((x1 + x2) / 2, 0.11, (z1 + z2) / 2);
+          marker.rotation.y = Math.atan2(dx, dz);
+          marker.userData.pulseMarker = true;
+          marker.userData.clickTarget = {
+            kind: 'edge_road',
+            id: eId,
+          } satisfies ClickTargetData;
+          ctx.markersLayer.add(marker);
+          nextInteractives.push(marker);
+        }
+      }
+
+      // 4. Điểm chọn xây Nhà hợp lệ (ngọc xanh lá nổi 3D) & chấm đỏ bị khóa luật khoảng cách
+      if (actionMode === 'settlement') {
+        const settleMat = new THREE.MeshStandardMaterial({
+          color: 0x34d399,
+          emissive: 0x10b981,
+          emissiveIntensity: 0.9,
+        });
+        const blockedMat = new THREE.MeshBasicMaterial({
+          color: 0xef4444,
+          transparent: true,
+          opacity: 0.55,
+        });
+
+        for (const v of graph.vertices) {
+          if (legalSettleSet.has(v.id)) {
+            const spot = new THREE.Group();
+            const orb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 14), settleMat);
+            orb.position.y = 0.22;
+            const ring = new THREE.Mesh(
+              new THREE.RingGeometry(0.22, 0.31, 20),
+              new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = 0.08;
+            spot.add(orb, ring);
+            spot.position.set(v.x * worldScale, 0, v.y * worldScale);
+            spot.userData.pulseMarker = true;
+            spot.userData.clickTarget = {
+              kind: 'vertex_settlement',
+              id: v.id,
+            } satisfies ClickTargetData;
+            ctx.markersLayer.add(spot);
+            nextInteractives.push(spot);
+          } else if (distanceBlockedSet.has(v.id)) {
+            const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 14), blockedMat);
+            dot.position.set(v.x * worldScale, 0.08, v.y * worldScale);
+            ctx.markersLayer.add(dot);
+          }
+        }
+      }
+
+      ctx.interactiveMeshes = nextInteractives;
+    };
+
+    rebuildPiecesAndMarkers();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    roads,
+    buildings,
+    graph,
+    actionMode,
+    activePlayerId,
+    activePlayerColor,
+    allowSameTeamAdjacent,
+    legalRoadEdgeIds,
+    legalSettlementVertexIds,
+    legalCityVertexIds,
+    latestActionSeq,
+    showEmptyFrameOnly,
+    worldScale,
+  ]);
+
+  // Điều khiển nút Zoom / Nghiêng / Reset trên thanh Camera HUD
+  const adjustZoom = (factor: number) => {
+    const ctx = threeRef.current;
+    if (!ctx) return;
+    const dir = ctx.camera.position.clone().sub(ctx.controls.target);
+    const nextLen = Math.max(6.5, Math.min(28, dir.length() * factor));
+    dir.setLength(nextLen);
+    ctx.camera.position.copy(ctx.controls.target).add(dir);
+    ctx.controls.update();
   };
 
-  const handleMouseUpOrLeave = () => {
-    dragRef.current.dragging = false;
+  const cycleCameraAngle = () => {
+    const ctx = threeRef.current;
+    if (!ctx) return;
+    const d = ctx.camera.position.distanceTo(ctx.controls.target);
+    if (cameraTiltLabel === '3D') {
+      ctx.camera.position.set(0, d * 0.96, d * 0.26);
+      setCameraTiltLabel('Cao');
+    } else if (cameraTiltLabel === 'Cao') {
+      ctx.camera.position.set(d * 0.35, d * 0.52, d * 0.78);
+      setCameraTiltLabel('Nghiêng');
+    } else {
+      ctx.camera.position.set(0, d * 0.68, d * 0.78);
+      setCameraTiltLabel('3D');
+    }
+    ctx.controls.update();
   };
 
   const resetCamera = () => {
-    setZoom(1.02);
-    setTiltDeg(24);
-    setPan({ x: 0, y: -24 });
+    const ctx = threeRef.current;
+    if (!ctx) return;
+    const d = ctx.baseDistance;
+    ctx.camera.position.set(0, d * 0.68, d * 0.78);
+    ctx.controls.target.set(0, -0.3, 0.35);
+    ctx.controls.update();
+    setCameraTiltLabel('3D');
   };
 
   return (
-    <div
-      onWheel={handleWheel}
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUpOrLeave}
-      onMouseLeave={handleMouseUpOrLeave}
-      className="relative flex h-full w-full cursor-grab items-center justify-center overflow-hidden bg-[radial-gradient(ellipse_at_50%_42%,#174673_0%,#0A2038_58%,#040D1A_100%)] active:cursor-grabbing"
-    >
-      <div style={{ perspective: '1350px' }} className="flex h-full w-full items-center justify-center">
-        <div
-          style={{
-            transform: `translate3d(${pan.x}px, ${pan.y}px, 0px) scale(${zoom}) rotateX(${tiltDeg}deg)`,
-            transformStyle: 'preserve-3d',
-            transition: dragRef.current.dragging
-              ? 'none'
-              : 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
-          }}
-          className="flex items-center justify-center"
-        >
-          <svg
-            viewBox={`${-viewRadius} ${-viewRadius + 10} ${viewRadius * 2} ${viewRadius * 2 + 10}`}
-            preserveAspectRatio="xMidYMid meet"
-            className="h-[min(83vh,780px)] w-[min(88vw,800px)] select-none drop-shadow-[0_32px_42px_rgba(0,0,0,0.85)]"
-          >
-            <defs>
-              {Object.values(TERRAIN_BASE_STYLE).map((g) => (
-                <linearGradient key={g.id} id={g.id} x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor={g.c1} />
-                  <stop offset="100%" stopColor={g.c2} />
-                </linearGradient>
-              ))}
+    <div className="relative h-full w-full overflow-hidden bg-[#071A30]">
+      {/* Khung Canvas 3D Three.js + KayKit GLTF */}
+      <div ref={mountRef} className="h-full w-full" />
 
-              <clipPath id="basicHexDioramaClip">
-                <polygon points={unitClipPoints} />
-              </clipPath>
-
-              <linearGradient id="hex3dRimLight" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#FFFBEB" stopOpacity="0.9" />
-                <stop offset="45%" stopColor="#E6C796" stopOpacity="0.7" />
-                <stop offset="100%" stopColor="#78350F" stopOpacity="0.95" />
-              </linearGradient>
-
-              <radialGradient id="oceanInnerGlow" cx="50%" cy="46%" r="54%">
-                <stop offset="0%" stopColor="#2677B5" stopOpacity="0.82" />
-                <stop offset="72%" stopColor="#0F3960" stopOpacity="0.94" />
-                <stop offset="100%" stopColor="#082038" stopOpacity="0.98" />
-              </radialGradient>
-
-              <filter id="boardPieceShadow" x="-40%" y="-40%" width="180%" height="180%">
-                <feDropShadow dx="0" dy="3.5" stdDeviation="2.4" floodOpacity="0.68" />
-              </filter>
-            </defs>
-
-            {/* 1. KHUNG BÀN GỖ ĐẠI DƯƠNG LỤC GIÁC ĐỀU DÀY 3D */}
-            <polygon
-              points={seaBaseExtrudePoints}
-              fill="#3B1806"
-              stroke="#1E0B02"
-              strokeWidth="2.5"
-              strokeLinejoin="round"
-            />
-            <polygon
-              points={seaOuterPoints}
-              fill="#8B4513"
-              stroke="#FBBF24"
-              strokeOpacity="0.82"
-              strokeWidth="3.5"
-              strokeLinejoin="round"
-            />
-            <polygon
-              points={seaInnerPoints}
-              fill="url(#oceanInnerGlow)"
-              stroke="#38BDF8"
-              strokeOpacity="0.45"
-              strokeWidth="2.2"
-              strokeLinejoin="round"
-            />
-
-            {Array.from({ length: 6 }).map((_, i) => {
-              const a = (60 * i * Math.PI) / 180;
-              return (
-                <line
-                  key={i}
-                  x1={seaInnerR * Math.cos(a)}
-                  y1={seaInnerR * Math.sin(a)}
-                  x2={seaOuterR * Math.cos(a)}
-                  y2={seaOuterR * Math.sin(a)}
-                  stroke="#FDE68A"
-                  strokeOpacity="0.45"
-                  strokeWidth="2.5"
-                />
-              );
-            })}
-
-            {/* 2. 9 CẢNG THƯƠNG THUYỀN 3D DỄ NHÌN */}
-            <g id="harbors-layer">
-              {harbors.map((h) => (
-                <HarborPort3D
-                  key={h.id}
-                  harbor={h}
-                  isOwnedByMe={ownedHarborSet.has(h.id)}
-                  isVertexHovered={hoveredVertexId === h.v1Id || hoveredVertexId === h.v2Id}
-                />
-              ))}
-            </g>
-
-            {/* 3. 19 KHỐI ĐẢO LỤC GIÁC ĐỀU CẠNH 3 (CÓ HIỆU ỨNG NỔI 3D LÊN TRƯỚC KHI ĐỔ TRÚNG SỐ!) */}
-            <g id="hex-tiles-layer">
-              {depthSortedTiles.map((tile, idx) => {
-                const center = axialToPixel(tile.coord.q, tile.coord.r, hexRadius, qOffset);
-                const outerPts = getRegularHexVertices(0, 0, hexRadius - 0.8)
-                  .map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`)
-                  .join(' ');
-                const extrudeWallPts = getRegularHexVertices(0, 8, hexRadius - 0.8)
-                  .map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`)
-                  .join(' ');
-                const deepCliffPts = getRegularHexVertices(0, 16, hexRadius - 1.5)
-                  .map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`)
-                  .join(' ');
-                const seaFoamPts = getRegularHexVertices(0, 10.5, hexRadius + 1.5)
-                  .map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`)
-                  .join(' ');
-
-                if (showEmptyFrameOnly) {
-                  return (
-                    <g key={tile.id} transform={`translate(${center.x}, ${center.y})`}>
-                      <polygon
-                        points={outerPts}
-                        fill="#0B2239"
-                        fillOpacity="0.72"
-                        stroke="#38BDF8"
-                        strokeOpacity="0.45"
-                        strokeWidth="1.8"
-                        strokeDasharray="5 4"
-                      />
-                      <text
-                        x="0"
-                        y="0"
-                        textAnchor="middle"
-                        fontSize="10"
-                        fontWeight="800"
-                        fill="#7DD3FC"
-                      >
-                        Ô #{idx + 1}
-                      </text>
-                    </g>
-                  );
-                }
-
-                const baseStyle = TERRAIN_BASE_STYLE[tile.terrain];
-                const isRolled =
-                  rolledSum !== null &&
-                  rolledSum !== 7 &&
-                  tile.numberToken === rolledSum &&
-                  !tile.hasRobber;
-                const isElevatingNow = isRolled && harvestHighlightActive;
-                const isSelected = selectedTileId === tile.id;
-                const isRedNumber = tile.numberToken === 6 || tile.numberToken === 8;
-                const pips = tile.numberToken ? getProbabilityPips(tile.numberToken) : 0;
-                const canDropRobberHere = actionMode === 'robber' && !tile.hasRobber;
-
-                const tokenY = hexRadius * 0.37;
-                const tokenR = hexRadius * 0.285;
-
-                return (
-                  <g
-                    key={tile.id}
-                    transform={`translate(${center.x}, ${center.y})`}
-                    className="cursor-pointer"
-                    onClick={() => {
-                      if (dragRef.current.moved) return;
-                      if (canDropRobberHere && onMoveRobber) {
-                        onMoveRobber(tile.id);
-                      } else {
-                        setSelectedTileId(tile.id);
-                        onSelectTile?.(tile);
-                      }
-                    }}
-                  >
-                    <polygon points={seaFoamPts} fill="#020813" fillOpacity="0.65" />
-
-                    {/* Khối đảo con thực hiện hiệu ứng NỔI BỔNG 3D khi trúng số xúc xắc! */}
-                    <g
-                      style={
-                        isElevatingNow
-                          ? {
-                              animation:
-                                'hexHarvestElevate 1550ms cubic-bezier(0.22, 1, 0.36, 1) both',
-                            }
-                          : undefined
-                      }
-                    >
-                      {isElevatingNow && (
-                        <polygon
-                          points={deepCliffPts}
-                          fill="#92400E"
-                          stroke="#F59E0B"
-                          strokeWidth="2"
-                        />
-                      )}
-
-                      <polygon
-                        points={extrudeWallPts}
-                        fill={isElevatingNow ? '#B45309' : baseStyle.wallHex}
-                        stroke="#1B0F06"
-                        strokeWidth="1.6"
-                        strokeLinejoin="round"
-                      />
-
-                      <polygon
-                        points={outerPts}
-                        fill={`url(#${baseStyle.id})`}
-                        strokeLinejoin="round"
-                      />
-
-                      <g clipPath="url(#basicHexDioramaClip)">
-                        <TerrainIllustration terrain={tile.terrain} />
-                        <image
-                          href={TERRAIN_3D_IMAGE[tile.terrain]}
-                          x={-hexRadius * 1.04}
-                          y={-hexRadius * 1.04}
-                          width={hexRadius * 2.08}
-                          height={hexRadius * 2.08}
-                          preserveAspectRatio="xMidYMid slice"
-                        />
-                      </g>
-
-                      <polygon
-                        points={outerPts}
-                        fill="none"
-                        stroke={
-                          isElevatingNow
-                            ? '#FEF08A'
-                            : isRolled
-                              ? '#FDE047'
-                              : canDropRobberHere
-                                ? '#FB923C'
-                                : isSelected
-                                  ? '#38BDF8'
-                                  : 'url(#hex3dRimLight)'
-                        }
-                        strokeWidth={isElevatingNow ? 6 : isRolled ? 4.4 : canDropRobberHere ? 3.8 : 3}
-                        strokeLinejoin="round"
-                      />
-
-                      {isRolled && (
-                        <polygon
-                          points={unitClipPoints}
-                          fill="#FDE047"
-                          fillOpacity={isElevatingNow ? 0.32 : 0.14}
-                          stroke="#FEF08A"
-                          strokeWidth="2.4"
-                        />
-                      )}
-
-                      {tile.numberToken !== null && (
-                        <g>
-                          <circle
-                            cx={0}
-                            cy={tokenY + 3}
-                            r={tokenR}
-                            fill="#5C2D0C"
-                            stroke="#291204"
-                            strokeWidth="0.9"
-                          />
-                          <circle
-                            cx={0}
-                            cy={tokenY}
-                            r={tokenR}
-                            fill={isRolled ? '#FEF08A' : '#FFFDF5'}
-                            stroke={isRedNumber ? '#DC2626' : '#B45309'}
-                            strokeWidth={isRolled ? 2.4 : 1.6}
-                          />
-                          <text
-                            x={0}
-                            y={tokenY - 1.5}
-                            textAnchor="middle"
-                            dominantBaseline="central"
-                            fontWeight="900"
-                            fontSize={hexRadius * 0.265}
-                            fill={isRedNumber ? '#DC2626' : '#0F172A'}
-                          >
-                            {tile.numberToken}
-                          </text>
-                          <g
-                            transform={`translate(${-((pips - 1) * 3.1) / 2}, ${
-                              tokenY + tokenR * 0.56
-                            })`}
-                          >
-                            {Array.from({ length: pips }).map((_, pIdx) => (
-                              <circle
-                                key={pIdx}
-                                cx={pIdx * 3.1}
-                                cy={0}
-                                r="1.15"
-                                fill={isRedNumber ? '#DC2626' : '#475569'}
-                              />
-                            ))}
-                          </g>
-                        </g>
-                      )}
-
-                      {/* Huy hiệu nổ tài nguyên bay lên khi ô trúng số xúc xắc */}
-                      {isElevatingNow && tile.terrain !== 'desert' && (
-                        <g
-                          style={{
-                            animation: 'floatHarvestBadge 1550ms ease-out forwards',
-                          }}
-                        >
-                          <rect
-                            x="-30"
-                            y="-28"
-                            width="60"
-                            height="18"
-                            rx="9"
-                            fill="#F59E0B"
-                            stroke="#FFFBEB"
-                            strokeWidth="1.6"
-                          />
-                          <text
-                            x="0"
-                            y="-18.5"
-                            textAnchor="middle"
-                            dominantBaseline="central"
-                            fontSize="9.5"
-                            fontWeight="900"
-                            fill="#0F172A"
-                          >
-                            +{RESOURCE_META[tile.terrain as ResourceType].shortLabel.toUpperCase()}!
-                          </text>
-                        </g>
-                      )}
-
-                      {tile.hasRobber && (
-                        <g
-                          transform={`translate(${tile.numberToken ? hexRadius * 0.34 : 0}, ${
-                            tile.numberToken ? -hexRadius * 0.28 : 2
-                          })`}
-                        >
-                          <RobberPiece3D
-                            key={`robber_${robberActionSeq}`}
-                            animateSlam={robberActionSeq > 0}
-                          />
-                        </g>
-                      )}
-                    </g>
-                  </g>
-                );
-              })}
-            </g>
-
-            {/* 4. LỚP CON ĐƯỜNG KHỐI 3D (Rơi từ trên xuống khi mới đặt) */}
-            {!showEmptyFrameOnly && (
-              <g id="roads-layer">
-                {edges.map((edge) => {
-                  const placed = roadByEdge.get(edge.id);
-                  const isLegalRoad = actionMode === 'road' && legalRoadSet.has(edge.id);
-                  const isHovered = hoveredEdgeId === edge.id;
-
-                  if (!placed && !isLegalRoad) return null;
-
-                  return (
-                    <g
-                      key={edge.id}
-                      className={isLegalRoad ? 'cursor-pointer' : undefined}
-                      onMouseEnter={() => isLegalRoad && setHoveredEdgeId(edge.id)}
-                      onMouseLeave={() => isLegalRoad && setHoveredEdgeId(null)}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (!dragRef.current.moved && isLegalRoad) onPlaceRoad?.(edge.id);
-                      }}
-                    >
-                      {isLegalRoad && (
-                        <line
-                          x1={edge.x1}
-                          y1={edge.y1}
-                          x2={edge.x2}
-                          y2={edge.y2}
-                          stroke="transparent"
-                          strokeWidth="22"
-                          strokeLinecap="round"
-                        />
-                      )}
-
-                      {placed ? (
-                        <RoadPiece3D
-                          key={`road_${edge.id}_${placed.actionSeq}`}
-                          x1={edge.x1}
-                          y1={edge.y1}
-                          x2={edge.x2}
-                          y2={edge.y2}
-                          color={placed.playerColor}
-                          animateDrop={placed.actionSeq === latestActionSeq}
-                        />
-                      ) : (
-                        <line
-                          x1={edge.x1}
-                          y1={edge.y1}
-                          x2={edge.x2}
-                          y2={edge.y2}
-                          stroke={isHovered ? PLAYER_COLOR_HEX[activePlayerColor] : '#FDE047'}
-                          strokeOpacity={isHovered ? 1 : 0.88}
-                          strokeWidth={isHovered ? 10 : 6.2}
-                          strokeDasharray={isHovered ? undefined : '6 4'}
-                          strokeLinecap="round"
-                        />
-                      )}
-                    </g>
-                  );
-                })}
-              </g>
-            )}
-
-            {/* 5. LỚP KHU ĐỊNH CƯ & THÀNH PHỐ 3D ISOMETRIC */}
-            {!showEmptyFrameOnly && (
-              <g id="buildings-layer">
-                {vertices
-                  .slice()
-                  .sort((a, b) => a.y - b.y)
-                  .map((v) => {
-                    const placed = buildingByVertex.get(v.id);
-                    const isLegalSettlement =
-                      actionMode === 'settlement' && legalSettlementSet.has(v.id);
-                    const isLegalCity = actionMode === 'city' && legalCitySet.has(v.id);
-                    const isBlockedNeighbor =
-                      actionMode === 'settlement' && !placed && distanceBlockedSet.has(v.id);
-                    const isInteractive = isLegalSettlement || isLegalCity;
-                    const isHovered = hoveredVertexId === v.id;
-
-                    if (!placed && !isInteractive && !isBlockedNeighbor) return null;
-
-                    return (
-                      <g
-                        key={v.id}
-                        transform={`translate(${v.x}, ${v.y})`}
-                        className={isInteractive ? 'cursor-pointer' : undefined}
-                        onMouseEnter={() => isInteractive && setHoveredVertexId(v.id)}
-                        onMouseLeave={() => isInteractive && setHoveredVertexId(null)}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (dragRef.current.moved) return;
-                          if (isLegalSettlement) onPlaceSettlement?.(v.id);
-                          if (isLegalCity) onUpgradeCity?.(v.id);
-                        }}
-                      >
-                        {placed?.kind === 'city' ? (
-                          <CityPiece3D
-                            key={`city_${v.id}_${placed.actionSeq}`}
-                            color={placed.playerColor}
-                            animateUpgrade={placed.actionSeq === latestActionSeq}
-                          />
-                        ) : placed?.kind === 'settlement' ? (
-                          <SettlementPiece3D
-                            key={`settle_${v.id}_${placed.actionSeq}`}
-                            color={placed.playerColor}
-                            animateDrop={placed.actionSeq === latestActionSeq}
-                            canUpgradeHighlight={isLegalCity}
-                            isHovered={isHovered}
-                          />
-                        ) : isBlockedNeighbor ? (
-                          <g opacity="0.45">
-                            <title>
-                              Bị khóa bởi Luật Khoảng Cách (cách nhà khác tối thiểu 2 đoạn đường)
-                            </title>
-                            <circle r="4.8" fill="#EF4444" stroke="#FCA5A5" strokeWidth="1.2" />
-                          </g>
-                        ) : (
-                          <g>
-                            <circle r="18" fill="transparent" />
-                            <circle
-                              r={isHovered ? 12 : 8.6}
-                              fill={
-                                isHovered
-                                  ? PLAYER_COLOR_HEX[activePlayerColor]
-                                  : '#34D399'
-                              }
-                              fillOpacity={isHovered ? 0.98 : 0.85}
-                              stroke="#FFFFFF"
-                              strokeWidth="2.5"
-                            />
-                          </g>
-                        )}
-                      </g>
-                    );
-                  })}
-              </g>
-            )}
-          </svg>
+      {isLoadingModels && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[#071A30]/70 backdrop-blur-sm">
+          <div className="rounded-2xl border border-amber-400/50 bg-slate-950/90 px-5 py-3 text-xs font-black text-amber-300 shadow-2xl">
+            🏝️ Đang dựng hòn đảo 3D KayKit Medieval...
+          </div>
         </div>
-      </div>
+      )}
 
       {statusBannerText && (
         <div className="pointer-events-none absolute top-2.5 left-1/2 z-20 max-w-[60%] -translate-x-1/2 rounded-full border border-amber-400/70 bg-slate-950/90 px-4 py-1 text-center text-[11.5px] font-extrabold text-amber-300 shadow-xl backdrop-blur">
@@ -775,23 +934,20 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         </div>
       )}
 
-      {/* Điều khiển Camera góc phải dưới */}
-      <div
-        onMouseDown={(e) => e.stopPropagation()}
-        className="absolute right-3 bottom-24 z-20 flex flex-col items-end gap-1.5"
-      >
+      {/* Điều khiển Camera 3D góc phải dưới */}
+      <div className="absolute right-3 bottom-24 z-20 flex flex-col items-end gap-1.5">
         <div className="flex items-center gap-1 rounded-2xl border border-[#2A3F66] bg-slate-950/85 p-1 text-[11px] font-extrabold text-slate-200 shadow-xl backdrop-blur">
           <button
-            onClick={() => setZoom((z) => Math.max(0.62, Number((z - 0.14).toFixed(2))))}
+            onClick={() => adjustZoom(1.16)}
             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-xl bg-[#162642] hover:bg-[#223962] active:scale-90"
           >
             −
           </button>
           <span className="min-w-11 text-center text-[10.5px] font-black text-amber-300">
-            {Math.round(zoom * 100)}%
+            {zoomPct}%
           </span>
           <button
-            onClick={() => setZoom((z) => Math.min(2.25, Number((z + 0.14).toFixed(2))))}
+            onClick={() => adjustZoom(0.86)}
             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-xl bg-[#162642] hover:bg-[#223962] active:scale-90"
           >
             +
@@ -800,14 +956,10 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
           <div className="mx-0.5 h-4 w-px bg-[#2A3F66]" />
 
           <button
-            onClick={() => setTiltDeg((d) => (d === 0 ? 24 : d === 24 ? 34 : 0))}
-            className={`cursor-pointer rounded-xl px-2.5 py-1 text-[10.5px] font-black transition ${
-              tiltDeg > 0
-                ? 'bg-amber-500/25 text-amber-300 ring-1 ring-amber-400/50'
-                : 'bg-[#162642] text-slate-300'
-            }`}
+            onClick={cycleCameraAngle}
+            className="cursor-pointer rounded-xl bg-amber-500/25 px-2.5 py-1 text-[10.5px] font-black text-amber-300 ring-1 ring-amber-400/50"
           >
-            3D {tiltDeg}°
+            Góc: {cameraTiltLabel}
           </button>
 
           <button
@@ -817,6 +969,9 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
             Reset
           </button>
         </div>
+        <span className="rounded-lg bg-slate-950/70 px-2 py-0.5 text-[9.5px] font-semibold text-slate-300">
+          Kéo chuột trái: Xoay 360° • Cuộn: Zoom • Chuột phải: Dịch bàn
+        </span>
       </div>
     </div>
   );
