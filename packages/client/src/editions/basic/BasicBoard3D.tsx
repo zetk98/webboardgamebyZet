@@ -15,6 +15,7 @@ import {
 import {
   buildKayKitTerrainHex,
   createHarborBadgeSprite,
+  createMedievalSailboat3D,
   createNumberTokenMesh,
   createRobberPawn3D,
   getKayKitBuildingPath,
@@ -106,11 +107,21 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
     controls: OrbitControls;
     tilesLayer: THREE.Group;
     waterLayer: THREE.Group;
+    boatsLayer: THREE.Group;
     harborsLayer: THREE.Group;
     piecesLayer: THREE.Group;
     markersLayer: THREE.Group;
     robberLayer: THREE.Group;
     tileMeshesById: Map<string, THREE.Group>;
+    boatsList: Array<{
+      mesh: THREE.Group;
+      orbitRadiusX: number;
+      orbitRadiusZ: number;
+      speed: number;
+      phase: number;
+      direction: 1 | -1;
+      bobOffset: number;
+    }>;
     interactiveMeshes: THREE.Object3D[];
     hoveredMesh: THREE.Object3D | null;
     animatedDrops: Array<{ obj: THREE.Object3D; startY: number; targetY: number; t: number }>;
@@ -222,12 +233,13 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
     scene.add(oceanMesh);
 
     const waterLayer = new THREE.Group();
+    const boatsLayer = new THREE.Group();
     const tilesLayer = new THREE.Group();
     const harborsLayer = new THREE.Group();
     const piecesLayer = new THREE.Group();
     const markersLayer = new THREE.Group();
     const robberLayer = new THREE.Group();
-    scene.add(waterLayer, tilesLayer, harborsLayer, piecesLayer, markersLayer, robberLayer);
+    scene.add(waterLayer, boatsLayer, tilesLayer, harborsLayer, piecesLayer, markersLayer, robberLayer);
 
     const stateObj = {
       renderer,
@@ -236,11 +248,21 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
       controls,
       tilesLayer,
       waterLayer,
+      boatsLayer,
       harborsLayer,
       piecesLayer,
       markersLayer,
       robberLayer,
       tileMeshesById: new Map<string, THREE.Group>(),
+      boatsList: [] as Array<{
+        mesh: THREE.Group;
+        orbitRadiusX: number;
+        orbitRadiusZ: number;
+        speed: number;
+        phase: number;
+        direction: 1 | -1;
+        bobOffset: number;
+      }>,
       interactiveMeshes: [] as THREE.Object3D[],
       hoveredMesh: null as THREE.Object3D | null,
       animatedDrops: [] as Array<{
@@ -411,6 +433,24 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         }
       });
 
+      // Đội thuyền buồm 3D bơi lượn êm ái quanh vùng biển ngoài cảng
+      for (const boat of stateObj.boatsList) {
+        const angle = boat.phase + elapsed * boat.speed * boat.direction;
+        const bx = Math.cos(angle) * boat.orbitRadiusX;
+        const bz = Math.sin(angle) * boat.orbitRadiusZ;
+        const vx = -Math.sin(angle) * boat.orbitRadiusX * boat.direction;
+        const vz = Math.cos(angle) * boat.orbitRadiusZ * boat.direction;
+
+        boat.mesh.position.set(
+          bx,
+          -0.27 + Math.sin(elapsed * 2.2 + boat.bobOffset) * 0.045,
+          bz,
+        );
+        boat.mesh.rotation.y = Math.atan2(vx, vz);
+        boat.mesh.rotation.z = Math.sin(elapsed * 1.9 + boat.bobOffset) * 0.075;
+        boat.mesh.rotation.x = Math.cos(elapsed * 1.6 + boat.bobOffset) * 0.035;
+      }
+
       renderer.render(scene, camera);
     };
     animate();
@@ -440,6 +480,8 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
     const buildIsland = async () => {
       ctx.tilesLayer.clear();
       ctx.waterLayer.clear();
+      ctx.boatsLayer.clear();
+      ctx.boatsList = [];
       ctx.tileMeshesById.clear();
 
       // Tự động căn khoảng cách camera vừa khít kích thước Map (2x2 -> 5x5)
@@ -451,6 +493,30 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         const d = Math.hypot(p.x * worldScale, p.y * worldScale);
         if (d > maxR) maxR = d;
       }
+
+      // Thả 5 chiếc thuyền buồm 3D bơi vòng quanh vùng biển ngoài cảng
+      const sailColors = [0xfffbeb, 0xfef08a, 0xfecaca, 0xbae6fd, 0xfde68a];
+      const boatConfigs = [
+        { rx: maxR + 2.55, rz: maxR + 2.25, speed: 0.16, phase: 0.3, dir: 1 as const },
+        { rx: maxR + 3.05, rz: maxR + 2.7, speed: 0.13, phase: 2.1, dir: -1 as const },
+        { rx: maxR + 2.75, rz: maxR + 3.15, speed: 0.15, phase: 4.0, dir: 1 as const },
+        { rx: maxR + 3.45, rz: maxR + 2.95, speed: 0.11, phase: 5.3, dir: -1 as const },
+        { rx: maxR + 2.35, rz: maxR + 2.85, speed: 0.17, phase: 1.15, dir: 1 as const },
+      ];
+      boatConfigs.forEach((bc, idx) => {
+        const boatMesh = createMedievalSailboat3D(sailColors[idx % sailColors.length]);
+        boatMesh.scale.setScalar(0.82 + (idx % 2) * 0.12);
+        ctx.boatsLayer.add(boatMesh);
+        ctx.boatsList.push({
+          mesh: boatMesh,
+          orbitRadiusX: bc.rx,
+          orbitRadiusZ: bc.rz,
+          speed: bc.speed,
+          phase: bc.phase,
+          direction: bc.dir,
+          bobOffset: idx * 1.4,
+        });
+      });
 
       const idealDist = Math.max(12.5, maxR * 2.65);
       ctx.baseDistance = idealDist;
@@ -496,7 +562,7 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
 
         if (!showEmptyFrameOnly && tile.numberToken !== null) {
           const token = createNumberTokenMesh(tile.numberToken, false);
-          token.position.set(0, 0.04, 0.44);
+          token.position.set(0, 0.03, 0);
           token.name = 'numberToken';
           group.add(token);
         }
@@ -550,22 +616,22 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
           tile.numberToken === rolledSum &&
           !tile.hasRobber;
         const freshToken = createNumberTokenMesh(tile.numberToken, isRolled);
-        freshToken.position.set(0, 0.04, 0.44);
+        freshToken.position.set(0, 0.03, 0);
         freshToken.name = 'numberToken';
         group.add(freshToken);
       }
     });
 
-    // Vẽ Quân Cướp 3D đứng trên ô bị phong tỏa (có hiệu ứng rơi đập xuống khi di chuyển!)
+    // Vẽ Quân Cướp 3D đứng trên ô bị phong tỏa (đặt lệch nhẹ khỏi tâm nếu ô có đồng xu số!)
     ctx.robberLayer.clear();
     const robberTile = tiles.find((t) => t.hasRobber);
     if (robberTile && !showEmptyFrameOnly) {
       const p = axialToPixel(robberTile.coord.q, robberTile.coord.r, hexRadius, qOffset);
       const pawn = createRobberPawn3D();
-      const ox = robberTile.numberToken ? 0.36 : 0;
-      const oz = robberTile.numberToken ? -0.26 : 0;
+      const offsetX = robberTile.numberToken ? 0.42 : 0;
+      const offsetZ = robberTile.numberToken ? 0.34 : 0;
       const targetY = 0.02;
-      pawn.position.set(p.x * worldScale + ox, robberActionSeq > 0 ? 3.2 : targetY, p.y * worldScale + oz);
+      pawn.position.set(p.x * worldScale + offsetX, robberActionSeq > 0 ? 3.2 : targetY, p.y * worldScale + offsetZ);
       ctx.robberLayer.add(pawn);
       if (robberActionSeq > 0) {
         ctx.animatedDrops.push({ obj: pawn, startY: 3.2, targetY, t: 0 });
