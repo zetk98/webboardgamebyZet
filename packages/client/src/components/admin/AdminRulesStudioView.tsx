@@ -144,7 +144,7 @@ export const AdminRulesStudioView: React.FC<AdminRulesStudioViewProps> = ({
 
           <div className="rounded-2xl border border-[#2A3F66] bg-[#07111F] p-3">
             <label className="text-[10.5px] font-bold text-slate-400">
-              Giới hạn bài Số 7 (&gt; X lá)
+              Giới hạn bài Số 7 (≥ X lá)
             </label>
             <input
               type="number"

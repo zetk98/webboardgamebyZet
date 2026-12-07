@@ -77,6 +77,7 @@ function applyDistinctTerrainBaseMaterial(baseTile: THREE.Object3D, surfaceHex: 
     metalness: 0.04,
     flatShading: true,
   });
+  baseTile.name = 'terrainBaseHex';
   baseTile.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
       obj.material = mat;
@@ -84,6 +85,55 @@ function applyDistinctTerrainBaseMaterial(baseTile: THREE.Object3D, surfaceHex: 
       obj.castShadow = true;
     }
   });
+}
+
+/**
+ * Darken or restore a terrain hex's surface when the Robber stands on it
+ */
+export function setTerrainHexRobberDarkened(
+  tileGroup: THREE.Group,
+  terrain: TerrainType,
+  isBlockedByRobber: boolean,
+): void {
+  const palette = TERRAIN_BASE_COLORS[terrain];
+  const baseHex = tileGroup.getObjectByName('terrainBaseHex');
+  if (baseHex) {
+    const targetColor = new THREE.Color(palette.surfaceHex);
+    if (isBlockedByRobber) {
+      targetColor.multiplyScalar(0.38);
+    }
+    baseHex.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+        obj.material.color.copy(targetColor);
+      }
+    });
+  }
+
+  const centerPad = tileGroup.getObjectByName('centerTokenPad');
+  if (centerPad instanceof THREE.Mesh && centerPad.material instanceof THREE.MeshStandardMaterial) {
+    const padColor = new THREE.Color(palette.padHex);
+    if (isBlockedByRobber) {
+      padColor.multiplyScalar(0.38);
+    }
+    centerPad.material.color.copy(padColor);
+  }
+
+  const existingAura = tileGroup.getObjectByName('robberDarkAura');
+  if (isBlockedByRobber && !existingAura) {
+    const aura = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.06, 1.06, 0.025, 6),
+      new THREE.MeshBasicMaterial({
+        color: 0x090d16,
+        transparent: true,
+        opacity: 0.42,
+      }),
+    );
+    aura.position.y = 0.02;
+    aura.name = 'robberDarkAura';
+    tileGroup.add(aura);
+  } else if (!isBlockedByRobber && existingAura) {
+    tileGroup.remove(existingAura);
+  }
 }
 
 /**
@@ -308,6 +358,7 @@ function createCenterTokenPad(colorHex: number): THREE.Mesh {
   );
   pad.position.y = 0.012;
   pad.receiveShadow = true;
+  pad.name = 'centerTokenPad';
   return pad;
 }
 

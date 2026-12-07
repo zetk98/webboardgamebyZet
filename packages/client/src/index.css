@@ -201,3 +201,79 @@ body {
     transform: translateY(0) scale(1);
   }
 }
+
+/* Hiệu ứng lá bài tài nguyên bay 3D khi thu hoạch / bỏ bài / cướp & trao đổi */
+@keyframes cardFlyBoardToHand {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--spread-x, 0px), -40px, 0) scale(0.55) rotate(-14deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(var(--spread-x, 0px), -75px, 0) scale(1.06) rotate(4deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--spread-x, 0px) * 0.4), 39vh, 0) scale(0.75) rotate(0deg);
+  }
+}
+
+@keyframes cardFlyHandToSky {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--spread-x, 0px), 34vh, 0) scale(0.85) rotate(0deg);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(var(--spread-x, 0px), 24vh, 0) scale(1.08) rotate(-8deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--spread-x, 0px) * 1.4), -46vh, 0) scale(0.55) rotate(22deg);
+  }
+}
+
+@keyframes cardFlyHandToOpponent {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--spread-x, 0px), 35vh, 0) scale(0.9);
+  }
+  22% {
+    opacity: 1;
+    transform: translate3d(calc(var(--spread-x, 0px) * 0.6), 12vh, 0) scale(1.08) rotate(-12deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-38vw, -36vh, 0) scale(0.55) rotate(-24deg);
+  }
+}
+
+@keyframes cardFlyOpponentToHand {
+  0% {
+    opacity: 0;
+    transform: translate3d(-38vw, -36vh, 0) scale(0.55) rotate(-20deg);
+  }
+  22% {
+    opacity: 1;
+    transform: translate3d(-14vw, -8vh, 0) scale(1.1) rotate(8deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--spread-x, 0px), 38vh, 0) scale(0.8) rotate(0deg);
+  }
+}
+
+@keyframes cardFlyBoardToOpponent {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--spread-x, 0px), -20px, 0) scale(0.5);
+  }
+  22% {
+    opacity: 1;
+    transform: translate3d(var(--spread-x, 0px), -60px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-39vw, -34vh, 0) scale(0.5) rotate(-18deg);
+  }
+}

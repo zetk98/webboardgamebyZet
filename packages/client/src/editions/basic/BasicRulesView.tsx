@@ -54,7 +54,7 @@ const RULE_SECTIONS = [
   {
     title: '5. Luật Số 7 & Hiệu Ứng Bốc Bài Khi Cướp / Bị Cướp',
     items: [
-      'Khi đổ ra Số 7: Bất kỳ ai cầm nhiều hơn 7 lá bài (≥ 8 lá) phải tự chọn bỏ đi một nửa số bài (làm tròn xuống).',
+      'Khi đổ ra Số 7: Bất kỳ ai cầm từ 7 lá bài trở lên (≥ 7 lá) phải tự chọn chia bỏ đi một nửa số bài (làm tròn xuống).',
       'Quân Cướp nhảy tới ô đất mới do người chơi chọn và phong tỏa ô đó.',
       'Khi bạn đi cướp: Xòe bộ bài úp 3D của toàn bộ đối thủ quanh ô đó để bạn tự tay bấm chọn 1 lá. Khi BẠN BỊ CƯỚP: Bộ bài của bạn hiện lên, tâm ngắm kẻ cướp lướt chọn 1 lá và lật 3D báo rõ bạn vừa mất tài nguyên gì!',
     ],

@@ -23,6 +23,7 @@ import {
   KAYKIT_HEX_RADIUS,
   loadKayKitModel,
   loadTeamKayKitBuilding,
+  setTerrainHexRobberDarkened,
 } from './kaykitAssetLoader';
 
 export type BoardActionMode = 'none' | 'road' | 'settlement' | 'city' | 'robber';
@@ -96,6 +97,7 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
   onMoveRobber,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const playedDropKeysRef = useRef<Set<string>>(new Set());
   const [cameraTiltLabel, setCameraTiltLabel] = useState<'3D' | 'Cao' | 'Nghiêng'>('3D');
   const [zoomPct, setZoomPct] = useState<number>(100);
   const [isLoadingModels, setIsLoadingModels] = useState(true);
@@ -574,6 +576,9 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
           token.name = 'numberToken';
           group.add(token);
         }
+        if (!showEmptyFrameOnly && tile.hasRobber) {
+          setTerrainHexRobberDarkened(group, tile.terrain, true);
+        }
 
         return { tile, group };
       });
@@ -628,20 +633,33 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         freshToken.name = 'numberToken';
         group.add(freshToken);
       }
+
+      if (!showEmptyFrameOnly) {
+        setTerrainHexRobberDarkened(group, tile.terrain, tile.hasRobber);
+      }
     });
 
-    // Vẽ Quân Cướp 3D đứng trên ô bị phong tỏa (đặt lệch nhẹ khỏi tâm nếu ô có đồng xu số!)
+    // Vẽ Quân Cướp 3D đặt thẳng đè lên tâm ô / token số & chỉ rơi đúng 1 lần duy nhất!
     ctx.robberLayer.clear();
     const robberTile = tiles.find((t) => t.hasRobber);
     if (robberTile && !showEmptyFrameOnly) {
       const p = axialToPixel(robberTile.coord.q, robberTile.coord.r, hexRadius, qOffset);
       const pawn = createRobberPawn3D();
-      const offsetX = robberTile.numberToken ? 0.42 : 0;
-      const offsetZ = robberTile.numberToken ? 0.34 : 0;
-      const targetY = 0.02;
-      pawn.position.set(p.x * worldScale + offsetX, robberActionSeq > 0 ? 3.2 : targetY, p.y * worldScale + offsetZ);
+      const targetY = robberTile.numberToken !== null ? 0.145 : 0.03;
+      const robberDropKey = `robber_${robberActionSeq}`;
+      const shouldDropRobber =
+        robberActionSeq > 0 && !playedDropKeysRef.current.has(robberDropKey);
+      if (shouldDropRobber) {
+        playedDropKeysRef.current.add(robberDropKey);
+      }
+
+      pawn.position.set(
+        p.x * worldScale,
+        shouldDropRobber ? 3.2 : targetY,
+        p.y * worldScale,
+      );
       ctx.robberLayer.add(pawn);
-      if (robberActionSeq > 0) {
+      if (shouldDropRobber) {
         ctx.animatedDrops.push({ obj: pawn, startY: 3.2, targetY, t: 0 });
       }
     }
@@ -758,12 +776,16 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
 
         const roadBridge = createMedievalRoadBridge3D(len, PLAYER_COLOR_HEX[r.playerColor]);
         const targetY = 0.01;
-        const isNew = r.actionSeq === latestActionSeq;
-        roadBridge.position.set((x1 + x2) / 2, isNew ? 2.4 : targetY, (z1 + z2) / 2);
+        const dropKey = `road_${r.edgeId}_${r.actionSeq}`;
+        const shouldDrop =
+          r.actionSeq === latestActionSeq && !playedDropKeysRef.current.has(dropKey);
+        if (shouldDrop) playedDropKeysRef.current.add(dropKey);
+
+        roadBridge.position.set((x1 + x2) / 2, shouldDrop ? 2.4 : targetY, (z1 + z2) / 2);
         roadBridge.rotation.y = Math.atan2(dx, dz);
         ctx.piecesLayer.add(roadBridge);
 
-        if (isNew) {
+        if (shouldDrop) {
           ctx.animatedDrops.push({ obj: roadBridge, startY: 2.4, targetY, t: 0 });
         }
       }
@@ -794,8 +816,12 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         wrapper.add(model);
 
         const targetY = 0.01;
-        const isNew = b.actionSeq === latestActionSeq;
-        wrapper.position.set(v.x * worldScale, isNew ? 2.8 : targetY, v.y * worldScale);
+        const dropKey = `bldg_${b.vertexId}_${b.kind}_${b.actionSeq}`;
+        const shouldDrop =
+          b.actionSeq === latestActionSeq && !playedDropKeysRef.current.has(dropKey);
+        if (shouldDrop) playedDropKeysRef.current.add(dropKey);
+
+        wrapper.position.set(v.x * worldScale, shouldDrop ? 2.8 : targetY, v.y * worldScale);
 
         // Nếu đang ở chế độ nâng cấp Thành Phố & đỉnh này hợp lệ -> gắn vòng sáng tím gọn gàng
         if (actionMode === 'city' && legalCitySet.has(b.vertexId)) {
@@ -817,7 +843,7 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
           nextInteractives.push(wrapper);
         }
 
-        return { wrapper, isNew, targetY };
+        return { wrapper, shouldDrop, targetY };
       });
 
       const builtPieces = await Promise.all(buildingPromises);
@@ -825,7 +851,7 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
       builtPieces.forEach((item) => {
         if (!item) return;
         ctx.piecesLayer.add(item.wrapper);
-        if (item.isNew) {
+        if (item.shouldDrop) {
           ctx.animatedDrops.push({
             obj: item.wrapper,
             startY: 2.8,

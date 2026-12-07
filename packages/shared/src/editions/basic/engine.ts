@@ -762,6 +762,25 @@ function recalculateAwardsAndWinner(state: BasicMatchState): BasicMatchState {
     largestArmyHolderId: nextArmyHolder,
   };
 
+  if (nextLongestHolder && nextLongestHolder !== state.longestRoadHolderId) {
+    const holder = updatedPlayers.find((p) => p.id === nextLongestHolder);
+    if (holder) {
+      nextState.logs = [
+        `🏆 ${holder.username} giành danh hiệu Con Đường Dài Nhất (${holder.longestRoadLength} đoạn, +2 VP)!`,
+        ...nextState.logs.slice(0, 18),
+      ];
+    }
+  }
+  if (nextArmyHolder && nextArmyHolder !== state.largestArmyHolderId) {
+    const holder = updatedPlayers.find((p) => p.id === nextArmyHolder);
+    if (holder) {
+      nextState.logs = [
+        `🛡️ ${holder.username} giành danh hiệu Quân Đội Mạnh Nhất (${holder.knightsPlayed} Hiệp sĩ, +2 VP)!`,
+        ...nextState.logs.slice(0, 18),
+      ];
+    }
+  }
+
   const actingId = getActingPlayerId(nextState);
   const vp = getPlayerVictoryPoints(nextState, actingId);
   if (vp.totalVP >= nextState.victoryPointsToWin && nextState.phase !== 'finished') {
@@ -840,7 +859,17 @@ export function actionPlaceSettlement(
   };
 
   const bonus = gainedLabels.length > 0 ? ` (+${gainedLabels.join(', ')})` : '';
-  next = appendLog(next, `🏠 ${player.username} đặt Khu định cư${bonus}.`);
+  const reachedHarbor = state.graph.harbors.find(
+    (h) => h.v1Id === vertexId || h.v2Id === vertexId,
+  );
+  next = appendLog(next, `🏠 ${player.username} xây Khu định cư${bonus}.`);
+  if (reachedHarbor) {
+    const harborLabel =
+      reachedHarbor.type === 'generic'
+        ? 'Cảng 3:1 (?)'
+        : `Cảng 2:1 ${RESOURCE_META[reachedHarbor.type].shortLabel}`;
+    next = appendLog(next, `⚓ ${player.username} đã tiến đến ${harborLabel}!`);
+  }
   return recalculateAwardsAndWinner(next);
 }
 
@@ -976,7 +1005,7 @@ export function actionRollDice(
   if (sum === 7) {
     const handLimit = state.rulesConfig?.robberHandLimit ?? 7;
     const pendingDiscards: PendingDiscard[] = state.players
-      .filter((p) => totalResources(p.resources) > handLimit)
+      .filter((p) => totalResources(p.resources) >= handLimit)
       .map((p) => ({
         playerId: p.id,
         requiredCount: Math.floor(totalResources(p.resources) / 2),
@@ -996,7 +1025,7 @@ export function actionRollDice(
     next = appendLog(
       next,
       pendingDiscards.length > 0
-        ? `🦹 ${roller.username} đổ SỐ 7 (${d1}+${d2})! Ai cầm >7 lá phải bỏ 1/2 bài!`
+        ? `🦹 ${roller.username} đổ SỐ 7 (${d1}+${d2})! Ai cầm ≥${handLimit} lá phải chia bỏ 1/2 bài!`
         : `🦹 ${roller.username} đổ SỐ 7 (${d1}+${d2})! Hãy chọn ô đất để Quân Cướp nhảy tới!`,
     );
     return next;

@@ -54,6 +54,7 @@ import {
   runBasicBotStep,
   totalResources,
 } from '@zet/shared';
+import { CardFlightItem, CardFlightOverlay } from '../../components/common/CardFlightOverlay';
 import { DiceRollOverlay } from '../../components/common/DiceRollOverlay';
 import { ResourceCard3D } from '../../components/common/ResourceCard3D';
 import { RobberStealOverlay } from '../../components/common/RobberStealOverlay';
@@ -64,6 +65,7 @@ import {
   playWoodPlaceSound,
 } from '../../utils/soundFx';
 import { BasicBoard3D, BoardActionMode } from './BasicBoard3D';
+import { Minimap2D } from './Minimap2D';
 
 interface BasicMatchScreenProps {
   match: BasicMatchState;
@@ -97,6 +99,11 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
   const [selectedTile, setSelectedTile] = useState<HexTile | null>(null);
   const [pacingSpeed, setPacingSpeed] = useState<'relaxed' | 'normal'>('relaxed');
   const [ruleToast, setRuleToast] = useState<string | null>(null);
+  const [cardFlights, setCardFlights] = useState<CardFlightItem[]>([]);
+  const [actionToasts, setActionToasts] = useState<Array<{ id: string; text: string }>>([]);
+
+  const prevHandsRef = useRef<Record<string, ResourceHand>>({});
+  const prevTopLogRef = useRef<string>('');
 
   // Sân khấu Đổ Xúc Xắc 3D (Dùng chung cho MỌI người chơi trên bàn!)
   const [diceStage, setDiceStage] = useState<{
@@ -212,6 +219,97 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
     const t = setTimeout(() => setRuleToast(null), 4200);
     return () => clearTimeout(t);
   }, [ruleToast]);
+
+  // Phát thông báo nổi trực tiếp cho MỌI hành động trên bàn (xây đường, xây nhà, lên TP, tiến đến cảng, cướp...)
+  useEffect(() => {
+    const latestLog = match.logs[0];
+    if (!latestLog || latestLog === prevTopLogRef.current) return;
+    const isInitialMount = prevTopLogRef.current === '';
+    prevTopLogRef.current = latestLog;
+    if (isInitialMount) return;
+
+    const toastId = `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setActionToasts((prev) => [{ id: toastId, text: latestLog }, ...prev].slice(0, 3));
+    const timer = setTimeout(() => {
+      setActionToasts((prev) => prev.filter((item) => item.id !== toastId));
+    }, 3400);
+    return () => clearTimeout(timer);
+  }, [match.logs]);
+
+  // Tự động phát hiệu ứng lá bài bay 3D khi được thêm bài, bỏ bài lên trời, hoặc chuyển bài giữa người chơi
+  useEffect(() => {
+    const prevHands = prevHandsRef.current;
+    const nextHands: Record<string, ResourceHand> = {};
+    match.players.forEach((p) => {
+      nextHands[p.id] = { ...p.resources };
+    });
+
+    if (Object.keys(prevHands).length === 0) {
+      prevHandsRef.current = nextHands;
+      return;
+    }
+
+    const spawned: CardFlightItem[] = [];
+    const myPrev = prevHands[viewingPlayer.id];
+    const myCurr = viewingPlayer.resources;
+
+    if (myPrev) {
+      let idx = 0;
+      for (const res of ALL_RESOURCES) {
+        const myDelta = myCurr[res] - myPrev[res];
+        const oppDelta = match.players
+          .filter((p) => p.id !== viewingPlayer.id)
+          .reduce((sum, p) => sum + (p.resources[res] - (prevHands[p.id]?.[res] ?? 0)), 0);
+
+        if (myDelta > 0) {
+          const count = Math.min(4, myDelta);
+          const kind = oppDelta < 0 ? 'opponent_to_hand' : 'board_to_hand';
+          for (let i = 0; i < count; i++) {
+            spawned.push({
+              id: `fly_gain_${Date.now()}_${res}_${idx++}`,
+              resource: res,
+              kind,
+              delayMs: idx * 90,
+              spreadX: (idx - 1) * 44,
+              badgeText: '+1',
+            });
+          }
+        } else if (myDelta < 0) {
+          const count = Math.min(4, Math.abs(myDelta));
+          const kind = oppDelta > 0 ? 'hand_to_opponent' : 'hand_to_sky';
+          for (let i = 0; i < count; i++) {
+            spawned.push({
+              id: `fly_loss_${Date.now()}_${res}_${idx++}`,
+              resource: res,
+              kind,
+              delayMs: idx * 85,
+              spreadX: (idx - 1) * 42,
+              badgeText: '−1',
+            });
+          }
+        } else if (oppDelta > 0 && spawned.length < 3) {
+          spawned.push({
+            id: `fly_opp_${Date.now()}_${res}_${idx++}`,
+            resource: res,
+            kind: 'board_to_opponent',
+            delayMs: idx * 100,
+            spreadX: (idx - 1) * 34,
+            badgeText: `+${oppDelta}`,
+          });
+        }
+      }
+    }
+
+    prevHandsRef.current = nextHands;
+
+    if (spawned.length > 0) {
+      const ids = new Set(spawned.map((s) => s.id));
+      setCardFlights((prev) => [...prev, ...spawned].slice(-12));
+      setTimeout(() => {
+        setCardFlights((prev) => prev.filter((item) => !ids.has(item.id)));
+      }, 1500);
+    }
+  }, [match.players, viewingPlayer.id, viewingPlayer.resources]);
 
   // Kích hoạt độ trễ mở màn xòe bài cướp (cho CẢ khi mình đi cướp LẪN khi mình bị đối thủ/Bot cướp!)
   useEffect(() => {
@@ -494,6 +592,18 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
           rollKey={diceStage.rollKey}
           onClose={handleDiceStageClose}
         />
+
+        <CardFlightOverlay flights={cardFlights} />
+
+        {/* Minimap 2D góc nhìn từ trên xuống (màu phẳng, chỉnh kích thước / ẩn) */}
+        <Minimap2D
+          tiles={match.tiles}
+          graph={match.graph}
+          hexRadius={match.hexRadius}
+          roads={match.roads}
+          buildings={match.buildings}
+          rolledSum={rolledSum}
+        />
       </div>
 
       {/* ==================== 2. GÓC TRÁI TRÊN: BẢNG XẾP HẠNG RÚT GỌN ==================== */}
@@ -554,7 +664,7 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
                     </div>
 
                     <div className="mt-0.5 flex items-center justify-between text-[9.5px] font-semibold text-slate-300">
-                      <span className={cardsCount > robberHandLimit ? 'font-bold text-red-400' : ''}>
+                      <span className={cardsCount >= robberHandLimit ? 'font-bold text-red-400' : ''}>
                         🃏{cardsCount} • 📜{p.devCards.filter((c) => !c.played).length} • ⚔️
                         {p.knightsPlayed} • 🛣️{p.longestRoadLength}
                       </span>
@@ -584,6 +694,21 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
             </div>
           )}
         </div>
+
+        {/* Chuỗi Thông Báo Hành Động Trực Tiếp (Xây đường, xây nhà, lên TP, tiến đến cảng...) */}
+        {actionToasts.length > 0 && (
+          <div className="pointer-events-none mt-2 space-y-1.5">
+            {actionToasts.map((toast) => (
+              <div
+                key={toast.id}
+                style={{ animation: 'bannerPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+                className="w-64 rounded-xl border border-amber-400/45 bg-slate-950/90 px-3 py-1.5 text-[10.5px] leading-snug font-bold text-amber-100 shadow-xl backdrop-blur"
+              >
+                {toast.text}
+              </div>
+            ))}
+          </div>
+        )}
       </aside>
 
       {/* ==================== 3. GÓC PHẢI TRÊN: TỐC ĐỘ TRẬN + CẢNG + DEV + LOG RÚT GỌN ==================== */}
@@ -933,7 +1058,7 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-3xl border-2 border-red-400/70 bg-[#0E1A2F] p-5 shadow-2xl">
             <div className="text-xs font-extrabold text-red-400 uppercase">
-              🦹 Luật Số 7 — Bỏ Một Nửa Bài (&gt; {robberHandLimit} Lá)
+              🦹 Luật Số 7 — Chia Bỏ Một Nửa Bài (≥ {robberHandLimit} Lá)
             </div>
             <h3 className="mt-1 text-base font-black text-white">
               Chọn đúng {activePendingDiscard.requiredCount} lá bài để bỏ

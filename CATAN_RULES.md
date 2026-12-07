@@ -59,7 +59,7 @@ Chỉ được xây trong lượt của mình sau khi đã đổ xúc xắc, có
 
 ## 5. Luật Số 7 & Quân Cướp (Theo Luật Đặc Trưng Của Bạn)
 Khi người chơi đổ xúc xắc ra **tổng = 7** (hoặc đánh thẻ *Hiệp Sĩ*):
-1. **Phạt quá tải bài (chỉ khi đổ ra Số 7):** Bất kỳ người chơi nào đang cầm **nhiều hơn 7 lá tài nguyên** (`>= 8 lá`) phải tự chọn bỏ đi **một nửa số bài trên tay (làm tròn xuống)**.
+1. **Phạt quá tải bài (chỉ khi đổ ra Số 7):** Bất kỳ người chơi nào đang cầm **từ 7 lá tài nguyên trở lên** (`>= 7 lá`) phải tự chọn bỏ đi **một nửa số bài trên tay (làm tròn xuống)**.
 2. **Di chuyển Quân Cướp:** Người đổ số 7 (hoặc đánh *Hiệp Sĩ*) bắt buộc chọn **1 ô đất mới** (khác ô Quân Cướp đang đứng) để Quân Cướp nhảy tới phong tỏa.
 3. **Cướp toàn bộ đối thủ quanh ô đó (Ngoại trừ bản thân):**
    - Mọi người chơi khác (không tính bản thân người đi cướp) có **Nhà hoặc Thành phố nằm ở 6 đỉnh quanh ô đất mới** và đang có ít nhất 1 lá bài trên tay đều sẽ bị cướp **1 lá bài**!
