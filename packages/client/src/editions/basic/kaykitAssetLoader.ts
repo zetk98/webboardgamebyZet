@@ -87,51 +87,121 @@ function applyDistinctTerrainBaseMaterial(baseTile: THREE.Object3D, surfaceHex: 
   });
 }
 
+const grayscaleTextureCache = new WeakMap<THREE.Texture, THREE.CanvasTexture>();
+
+function getGrayscaleTexture(sourceTex: THREE.Texture): THREE.CanvasTexture | null {
+  const cached = grayscaleTextureCache.get(sourceTex);
+  if (cached) return cached;
+
+  const img = sourceTex.image as HTMLImageElement | HTMLCanvasElement | ImageBitmap | undefined;
+  if (!img || !('width' in img) || !img.width || !img.height) return null;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.drawImage(img as CanvasImageSource, 0, 0);
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const data = imgData.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const lum = Math.round((data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114) * 0.68);
+    data[i] = lum;
+    data[i + 1] = lum;
+    data[i + 2] = lum;
+  }
+  ctx.putImageData(imgData, 0, 0);
+
+  const grayTex = new THREE.CanvasTexture(canvas);
+  grayTex.colorSpace = THREE.SRGBColorSpace;
+  grayTex.flipY = sourceTex.flipY;
+  grayTex.wrapS = sourceTex.wrapS;
+  grayTex.wrapT = sourceTex.wrapT;
+  grayTex.needsUpdate = true;
+  grayscaleTextureCache.set(sourceTex, grayTex);
+  return grayTex;
+}
+
+function toGrayscaleMaterial(material: THREE.Material): THREE.Material {
+  const cloned = material.clone();
+  if (cloned instanceof THREE.MeshStandardMaterial || cloned instanceof THREE.MeshBasicMaterial) {
+    if (cloned.map) {
+      const grayMap = getGrayscaleTexture(cloned.map);
+      if (grayMap) {
+        cloned.map = grayMap;
+      }
+      cloned.color.setHex(0x88919e);
+    } else {
+      const hsl = { h: 0, s: 0, l: 0 };
+      cloned.color.getHSL(hsl);
+      const grayL = Math.max(0.18, Math.min(0.46, hsl.l * 0.65));
+      cloned.color.setHSL(0, 0, grayL);
+    }
+    if (cloned instanceof THREE.MeshStandardMaterial) {
+      cloned.emissive.setHex(0x000000);
+      cloned.emissiveIntensity = 0;
+      cloned.roughness = Math.max(0.85, cloned.roughness);
+    }
+    cloned.needsUpdate = true;
+  }
+  return cloned;
+}
+
+function isInsideNamedSubtree(obj: THREE.Object3D, name: string): boolean {
+  let curr: THREE.Object3D | null = obj;
+  while (curr) {
+    if (curr.name === name) return true;
+    curr = curr.parent;
+  }
+  return false;
+}
+
 /**
- * Darken or restore a terrain hex's surface when the Robber stands on it
+ * Grayscale the entire terrain hex (base + all trees/sheep/buildings/props on top) when blocked by Robber.
+ * Desert hexes are explicitly excluded and never grayed out.
  */
 export function setTerrainHexRobberDarkened(
   tileGroup: THREE.Group,
   terrain: TerrainType,
   isBlockedByRobber: boolean,
 ): void {
-  const palette = TERRAIN_BASE_COLORS[terrain];
-  const baseHex = tileGroup.getObjectByName('terrainBaseHex');
-  if (baseHex) {
-    const targetColor = new THREE.Color(palette.surfaceHex);
-    if (isBlockedByRobber) {
-      targetColor.multiplyScalar(0.38);
-    }
-    baseHex.traverse((obj) => {
-      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-        obj.material.color.copy(targetColor);
-      }
-    });
-  }
+  const shouldGrayOut = isBlockedByRobber && terrain !== 'desert';
 
-  const centerPad = tileGroup.getObjectByName('centerTokenPad');
-  if (centerPad instanceof THREE.Mesh && centerPad.material instanceof THREE.MeshStandardMaterial) {
-    const padColor = new THREE.Color(palette.padHex);
-    if (isBlockedByRobber) {
-      padColor.multiplyScalar(0.38);
+  tileGroup.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (isInsideNamedSubtree(obj, 'numberToken') || obj.name === 'robberDarkAura') return;
+
+    if (shouldGrayOut) {
+      if (!obj.userData.originalRobberMaterial) {
+        obj.userData.originalRobberMaterial = obj.material;
+      }
+      const orig = obj.userData.originalRobberMaterial as THREE.Material | THREE.Material[];
+      if (!obj.userData.grayRobberMaterial) {
+        obj.userData.grayRobberMaterial = Array.isArray(orig)
+          ? orig.map((m) => toGrayscaleMaterial(m))
+          : toGrayscaleMaterial(orig);
+      }
+      obj.material = obj.userData.grayRobberMaterial;
+    } else if (obj.userData.originalRobberMaterial) {
+      obj.material = obj.userData.originalRobberMaterial;
     }
-    centerPad.material.color.copy(padColor);
-  }
+  });
 
   const existingAura = tileGroup.getObjectByName('robberDarkAura');
-  if (isBlockedByRobber && !existingAura) {
+  if (shouldGrayOut && !existingAura) {
     const aura = new THREE.Mesh(
       new THREE.CylinderGeometry(1.06, 1.06, 0.025, 6),
       new THREE.MeshBasicMaterial({
-        color: 0x090d16,
+        color: 0x0f172a,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.3,
       }),
     );
     aura.position.y = 0.02;
     aura.name = 'robberDarkAura';
     tileGroup.add(aura);
-  } else if (!isBlockedByRobber && existingAura) {
+  } else if (!shouldGrayOut && existingAura) {
     tileGroup.remove(existingAura);
   }
 }

@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { EyeOff, Map as MapIcon, Maximize2, Minimize2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { EyeOff, GripHorizontal, Map as MapIcon, Maximize2, Minimize2, RotateCcw } from 'lucide-react';
 import {
   axialToPixel,
   BoardGraph,
@@ -13,6 +13,15 @@ import {
   TerrainType,
 } from '@zet/shared';
 
+export interface MinimapCameraControls {
+  zoomPct: number;
+  cameraTiltLabel: '3D' | 'Cao' | 'Nghiêng';
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onCycleAngle: () => void;
+  onResetCamera: () => void;
+}
+
 interface Minimap2DProps {
   tiles: HexTile[];
   graph: BoardGraph;
@@ -20,6 +29,7 @@ interface Minimap2DProps {
   roads: PlacedRoad[];
   buildings: PlacedBuilding[];
   rolledSum: number | null;
+  cameraControls?: MinimapCameraControls;
 }
 
 const FLAT_TERRAIN_COLOR: Record<TerrainType, string> = {
@@ -32,9 +42,9 @@ const FLAT_TERRAIN_COLOR: Record<TerrainType, string> = {
 };
 
 const MINIMAP_SIZES = [
-  { key: 'sm', label: 'S', px: 148 },
-  { key: 'md', label: 'M', px: 204 },
-  { key: 'lg', label: 'L', px: 268 },
+  { key: 'sm', label: 'S', px: 176 },
+  { key: 'md', label: 'M', px: 220 },
+  { key: 'lg', label: 'L', px: 276 },
 ] as const;
 
 export const Minimap2D: React.FC<Minimap2DProps> = ({
@@ -44,9 +54,15 @@ export const Minimap2D: React.FC<Minimap2DProps> = ({
   roads,
   buildings,
   rolledSum,
+  cameraControls,
 }) => {
   const [visible, setVisible] = useState(true);
   const [sizeIdx, setSizeIdx] = useState<number>(1);
+  const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const dragOffsetRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
 
   const qOffset = useMemo(
     () => computeCoordsHorizontalOffset(tiles.map((t) => t.coord)),
@@ -71,12 +87,84 @@ export const Minimap2D: React.FC<Minimap2DProps> = ({
     [graph.vertices],
   );
 
+  useEffect(() => {
+    if (!isDragging) return;
+    const handlePointerMove = (e: PointerEvent) => {
+      const el = containerRef.current;
+      const w = el?.offsetWidth ?? 220;
+      const h = el?.offsetHeight ?? 260;
+      const maxX = Math.max(8, window.innerWidth - w - 8);
+      const maxY = Math.max(8, window.innerHeight - h - 8);
+      const nextX = Math.min(maxX, Math.max(8, e.clientX - dragOffsetRef.current.dx));
+      const nextY = Math.min(maxY, Math.max(8, e.clientY - dragOffsetRef.current.dy));
+      setDragPos({ x: nextX, y: nextY });
+    };
+    const handlePointerUp = () => {
+      setIsDragging(false);
+    };
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, [isDragging]);
+
+  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    const el = containerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    dragOffsetRef.current = {
+      dx: e.clientX - rect.left,
+      dy: e.clientY - rect.top,
+    };
+    if (!dragPos) {
+      setDragPos({ x: rect.left, y: rect.top });
+    }
+    setIsDragging(true);
+    e.preventDefault();
+  };
+
+  const posStyle: React.CSSProperties = dragPos
+    ? { left: `${dragPos.x}px`, top: `${dragPos.y}px` }
+    : { right: '12px', bottom: '12px' };
+
   if (!visible) {
     return (
-      <div className="absolute right-3 bottom-3 z-20">
+      <div
+        ref={containerRef}
+        style={posStyle}
+        className="fixed z-30 flex items-center gap-1 rounded-xl border border-[#2A3F66] bg-slate-950/90 p-1 shadow-xl backdrop-blur"
+      >
+        {cameraControls && (
+          <div className="flex items-center gap-1 pr-1 text-[10px] font-extrabold text-slate-200">
+            <button
+              onClick={cameraControls.onZoomOut}
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg bg-[#162642] hover:bg-[#223962]"
+            >
+              −
+            </button>
+            <span className="min-w-8 text-center font-black text-amber-300">
+              {cameraControls.zoomPct}%
+            </span>
+            <button
+              onClick={cameraControls.onZoomIn}
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg bg-[#162642] hover:bg-[#223962]"
+            >
+              +
+            </button>
+            <button
+              onClick={cameraControls.onCycleAngle}
+              className="cursor-pointer rounded-lg bg-amber-500/25 px-1.5 py-1 text-[10px] font-black text-amber-300"
+            >
+              {cameraControls.cameraTiltLabel}
+            </button>
+          </div>
+        )}
         <button
           onClick={() => setVisible(true)}
-          className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#2A3F66] bg-slate-950/88 px-3 py-2 text-[11px] font-black text-sky-300 shadow-xl backdrop-blur hover:border-amber-400"
+          className="flex cursor-pointer items-center gap-1 rounded-lg bg-[#162642] px-2.5 py-1 text-[10.5px] font-black text-sky-300 hover:bg-[#223962]"
         >
           <MapIcon className="h-3.5 w-3.5" /> Minimap
         </button>
@@ -88,12 +176,20 @@ export const Minimap2D: React.FC<Minimap2DProps> = ({
 
   return (
     <div
-      style={{ width: `${sizeCfg.px}px` }}
-      className="absolute right-3 bottom-3 z-20 overflow-hidden rounded-2xl border border-[#2A3F66]/90 bg-slate-950/88 shadow-2xl backdrop-blur-md transition-all duration-200"
+      ref={containerRef}
+      style={{ ...posStyle, width: `${sizeCfg.px}px` }}
+      className={`fixed z-30 overflow-hidden rounded-2xl border border-[#2A3F66]/90 bg-slate-950/90 shadow-2xl backdrop-blur-md ${
+        isDragging ? 'ring-2 ring-amber-400/70' : ''
+      }`}
     >
-      {/* Thanh tiêu đề nhỏ gọn: Chỉnh kích thước & Ẩn */}
-      <div className="flex items-center justify-between border-b border-[#2A3F66]/70 px-2.5 py-1">
+      {/* Thanh kéo di chuyển Minimap + Chỉnh kích thước & Ẩn */}
+      <div
+        onPointerDown={handleHeaderPointerDown}
+        title="Giữ và kéo để di chuyển Minimap sang vị trí tùy thích"
+        className="flex cursor-grab items-center justify-between border-b border-[#2A3F66]/70 bg-[#0D1A30]/90 px-2 py-1 active:cursor-grabbing"
+      >
         <span className="flex items-center gap-1 text-[10px] font-black tracking-wider text-sky-300 uppercase">
+          <GripHorizontal className="h-3 w-3 text-slate-400" />
           <MapIcon className="h-3 w-3" /> Minimap
         </span>
         <div className="flex items-center gap-1">
@@ -118,6 +214,47 @@ export const Minimap2D: React.FC<Minimap2DProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Thanh Tỉ Lệ Map (%) + Góc Độ Camera 3D nằm ngay trên đầu Minimap */}
+      {cameraControls && (
+        <div className="flex items-center justify-between gap-1 border-b border-[#2A3F66]/60 bg-[#0A1527]/95 px-2 py-1 text-[10px] font-extrabold text-slate-200">
+          <div className="flex items-center gap-0.5">
+            <button
+              title="Thu nhỏ bản đồ"
+              onClick={cameraControls.onZoomOut}
+              className="flex h-5 w-5 cursor-pointer items-center justify-center rounded bg-[#162642] hover:bg-[#223962] active:scale-90"
+            >
+              −
+            </button>
+            <span className="min-w-8 text-center text-[9.5px] font-black text-amber-300">
+              {cameraControls.zoomPct}%
+            </span>
+            <button
+              title="Phóng to bản đồ"
+              onClick={cameraControls.onZoomIn}
+              className="flex h-5 w-5 cursor-pointer items-center justify-center rounded bg-[#162642] hover:bg-[#223962] active:scale-90"
+            >
+              +
+            </button>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              title="Đổi góc nhìn 3D / Cao / Nghiêng"
+              onClick={cameraControls.onCycleAngle}
+              className="cursor-pointer rounded bg-amber-500/25 px-1.5 py-0.5 text-[9.5px] font-black text-amber-300 hover:bg-amber-500/40"
+            >
+              {cameraControls.cameraTiltLabel}
+            </button>
+            <button
+              title="Đặt lại góc nhìn mặc định"
+              onClick={cameraControls.onResetCamera}
+              className="cursor-pointer rounded bg-[#162642] p-1 text-sky-300 hover:bg-[#223962]"
+            >
+              <RotateCcw className="h-2.5 w-2.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Bản đồ 2D góc nhìn thẳng từ trên xuống (lục giác đều, chỉ hiển thị màu & hình khối) */}
       <div className="aspect-square w-full bg-[#082038] p-1">
@@ -159,7 +296,7 @@ export const Minimap2D: React.FC<Minimap2DProps> = ({
             );
           })}
 
-          {/* 2. Các ô lục giác đều nền màu phẳng */}
+          {/* 2. Các ô lục giác đều nền màu phẳng (Sa mạc không bị xám khi có cướp) */}
           {tiles.map((tile) => {
             const center = axialToPixel(tile.coord.q, tile.coord.r, hexRadius, qOffset);
             const pts = getRegularHexVertices(center.x, center.y, hexRadius - 1.2)
@@ -170,13 +307,14 @@ export const Minimap2D: React.FC<Minimap2DProps> = ({
               rolledSum !== 7 &&
               tile.numberToken === rolledSum &&
               !tile.hasRobber;
+            const isGrayed = tile.hasRobber && tile.terrain !== 'desert';
 
             return (
               <g key={tile.id}>
                 <polygon
                   points={pts}
-                  fill={FLAT_TERRAIN_COLOR[tile.terrain]}
-                  fillOpacity={tile.hasRobber ? 0.42 : 0.96}
+                  fill={isGrayed ? '#64748B' : FLAT_TERRAIN_COLOR[tile.terrain]}
+                  fillOpacity={isGrayed ? 0.52 : 0.96}
                   stroke={isRolled ? '#FEF08A' : '#0B1629'}
                   strokeWidth={isRolled ? 5 : 2.2}
                 />
@@ -260,7 +398,7 @@ export const Minimap2D: React.FC<Minimap2DProps> = ({
                 cy={v.y}
                 r="8.5"
                 fill={fill}
-                stroke="#0F172A"
+                stroke="#FFFFFF"
                 strokeWidth="2.8"
               />
             );

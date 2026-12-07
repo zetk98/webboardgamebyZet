@@ -4,6 +4,8 @@ import {
   BookOpen,
   Building2,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Crown,
   Dices,
   Hammer,
@@ -11,7 +13,6 @@ import {
   LogOut,
   MessageSquare,
   Repeat,
-  ScrollText,
   Shield,
   Sparkles,
   Trophy,
@@ -38,6 +39,7 @@ import {
   BUILDING_COSTS,
   canAfford,
   DEV_CARD_META,
+  DevCardType,
   explainBuildAvailability,
   findAcceptingBotForTrade,
   getActingPlayerId,
@@ -55,6 +57,7 @@ import {
   totalResources,
 } from '@zet/shared';
 import { CardFlightItem, CardFlightOverlay } from '../../components/common/CardFlightOverlay';
+import { DevCard3D } from '../../components/common/DevCard3D';
 import { DiceRollOverlay } from '../../components/common/DiceRollOverlay';
 import { ResourceCard3D } from '../../components/common/ResourceCard3D';
 import { RobberStealOverlay } from '../../components/common/RobberStealOverlay';
@@ -66,7 +69,6 @@ import {
 } from '../../utils/soundFx';
 import { BasicBoard3D, BoardActionMode } from './BasicBoard3D';
 import { BasicRulesView } from './BasicRulesView';
-import { Minimap2D } from './Minimap2D';
 
 interface BasicMatchScreenProps {
   match: BasicMatchState;
@@ -96,6 +98,7 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
   onStartNewMatch,
 }) => {
   const [manualBuildMode, setManualBuildMode] = useState<'none' | 'road' | 'settlement' | 'city'>('none');
+  const [opponentsCollapsed, setOpponentsCollapsed] = useState(false);
   const [showLogPanel, setShowLogPanel] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [selectedTile, setSelectedTile] = useState<HexTile | null>(null);
@@ -106,6 +109,7 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
 
   const prevHandsRef = useRef<Record<string, ResourceHand>>({});
   const prevTopLogRef = useRef<string>('');
+  const toastTimersRef = useRef<number[]>([]);
 
   // Sân khấu Đổ Xúc Xắc 3D (Dùng chung cho MỌI người chơi trên bàn!)
   const [diceStage, setDiceStage] = useState<{
@@ -222,20 +226,42 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
     return () => clearTimeout(t);
   }, [ruleToast]);
 
-  // Phát thông báo nổi trực tiếp cho MỌI hành động trên bàn (xây đường, xây nhà, lên TP, tiến đến cảng, cướp...)
+  // Dọn các timer thông báo khi rời màn hình
   useEffect(() => {
-    const latestLog = match.logs[0];
-    if (!latestLog || latestLog === prevTopLogRef.current) return;
-    const isInitialMount = prevTopLogRef.current === '';
-    prevTopLogRef.current = latestLog;
-    if (isInitialMount) return;
+    return () => {
+      toastTimersRef.current.forEach((id) => window.clearTimeout(id));
+      toastTimersRef.current = [];
+    };
+  }, []);
 
-    const toastId = `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    setActionToasts((prev) => [{ id: toastId, text: latestLog }, ...prev].slice(0, 3));
-    const timer = setTimeout(() => {
-      setActionToasts((prev) => prev.filter((item) => item.id !== toastId));
-    }, 3400);
-    return () => clearTimeout(timer);
+  // Phát thông báo nổi trực tiếp cho MỌI hành động mới (xây nhà, xây đường, lên TP, tiến đến cảng, cướp...)
+  useEffect(() => {
+    if (match.logs.length === 0) return;
+    const prevTop = prevTopLogRef.current;
+    const latestTop = match.logs[0];
+    if (!prevTop) {
+      prevTopLogRef.current = latestTop;
+      return;
+    }
+    if (latestTop === prevTop) return;
+
+    const matchIdx = match.logs.indexOf(prevTop);
+    const freshEntries =
+      matchIdx > 0 ? match.logs.slice(0, Math.min(matchIdx, 4)) : [latestTop];
+    prevTopLogRef.current = latestTop;
+
+    const created = freshEntries.map((text, idx) => ({
+      id: `act_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+      text,
+    }));
+
+    setActionToasts((prev) => [...created, ...prev].slice(0, 4));
+    created.forEach((item) => {
+      const timerId = window.setTimeout(() => {
+        setActionToasts((prev) => prev.filter((t) => t.id !== item.id));
+      }, 4200);
+      toastTimersRef.current.push(timerId);
+    });
   }, [match.logs]);
 
   // Tự động phát hiệu ứng lá bài bay 3D khi được thêm bài, bỏ bài lên trời, hoặc chuyển bài giữa người chơi
@@ -555,6 +581,43 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
   const pendingDevCard = viewingPlayer.devCards.find((c) => c.id === pendingDevCardId) ?? null;
   const unplayedDevCards = viewingPlayer.devCards.filter((c) => !c.played);
   const viewingPlayerVP = getPlayerVictoryPoints(match, viewingPlayer.id);
+  const opponents = match.players.filter((p) => p.id !== viewingPlayer.id);
+  const isSetupPhase = match.phase === 'setup_settlement' || match.phase === 'setup_road';
+  const currentRound = isSetupPhase
+    ? 0
+    : Math.floor((match.turnNumber - 1) / Math.max(1, match.players.length)) + 1;
+  const roundLabel = currentRound === 0 ? 'Khởi tạo' : `Round ${currentRound}`;
+
+  const devCardOrder: DevCardType[] = [
+    'knight',
+    'road_building',
+    'year_of_plenty',
+    'monopoly',
+    'victory_point',
+  ];
+  const ownedDevStacks = devCardOrder
+    .map((type) => {
+      const cardsOfType = unplayedDevCards.filter((c) => c.type === type);
+      if (cardsOfType.length === 0) return null;
+      const playableCard = cardsOfType.find(
+        (c) =>
+          isHumanTurnNow &&
+          viewingPlayer.id === actingPlayerId &&
+          c.type !== 'victory_point' &&
+          c.boughtTurn !== match.turnNumber &&
+          !match.devCardPlayedThisTurn &&
+          (match.phase === 'main_turn' ||
+            (match.phase === 'roll_dice' && c.type === 'knight')),
+      );
+      const allBoughtSameTurn = cardsOfType.every((c) => c.boughtTurn === match.turnNumber);
+      return {
+        type,
+        count: cardsOfType.length,
+        playableCard: playableCard ?? null,
+        waitingNextTurn: !playableCard && allBoughtSameTurn && type !== 'victory_point',
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
 
   return (
     <div className="relative h-full w-full flex-1 overflow-hidden select-none">
@@ -597,32 +660,134 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
         />
 
         <CardFlightOverlay flights={cardFlights} />
-
-        {/* Minimap 2D góc nhìn từ trên xuống (màu phẳng, chỉnh kích thước / ẩn) */}
-        <Minimap2D
-          tiles={match.tiles}
-          graph={match.graph}
-          hexRadius={match.hexRadius}
-          roads={match.roads}
-          buildings={match.buildings}
-          rolledSum={rolledSum}
-        />
       </div>
 
-      {/* ==================== 2. GÓC TRÁI TRÊN: CHỈ THÔNG BÁO HÀNH ĐỘNG TRỰC TIẾP (KHÔNG BẢNG XẾP HẠNG) ==================== */}
-      {actionToasts.length > 0 && (
-        <aside className="pointer-events-none absolute top-3 left-3 z-20 space-y-1.5">
-          {actionToasts.map((toast) => (
-            <div
-              key={toast.id}
-              style={{ animation: 'bannerPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
-              className="w-64 rounded-xl border border-amber-400/45 bg-slate-950/90 px-3 py-1.5 text-[10.5px] leading-snug font-bold text-amber-100 shadow-xl backdrop-blur"
-            >
-              {toast.text}
+      {/* ==================== 2. GÓC TRÁI TRÊN: BẢNG ĐỐI THỦ + ROUND + THÔNG BÁO HÀNH ĐỘNG ==================== */}
+      <aside className="absolute top-2.5 left-3 z-20 w-58">
+        <div className="rounded-2xl border border-[#2A3F66]/85 bg-slate-950/84 p-2 shadow-xl backdrop-blur-md">
+          <div className="flex items-center justify-between px-1 pb-1">
+            <div className="min-w-0">
+              <div className="text-[10.5px] font-black tracking-wider text-amber-300 uppercase">
+                {onlineRoomCode ? `#${onlineRoomCode} • ` : ''}
+                {roundLabel} • Mục tiêu {match.victoryPointsToWin} VP
+              </div>
+              <div className="truncate text-[9.5px] font-semibold text-slate-400">
+                Đối thủ ({opponents.length})
+              </div>
             </div>
-          ))}
-        </aside>
-      )}
+            <button
+              onClick={() => setOpponentsCollapsed((c) => !c)}
+              className="cursor-pointer rounded-md p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            >
+              {opponentsCollapsed ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronUp className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+
+          {!opponentsCollapsed ? (
+            <div className="space-y-1">
+              {opponents.map((p) => {
+                const isActing = p.id === actingPlayerId;
+                const vp = getPlayerVictoryPoints(match, p.id);
+                const cardsCount = totalResources(p.resources);
+                const oppDevCount = p.devCards.filter((c) => !c.played).length;
+                const oppSettlements = match.buildings.filter(
+                  (b) => b.playerId === p.id && b.kind === 'settlement',
+                ).length;
+                const oppCities = match.buildings.filter(
+                  (b) => b.playerId === p.id && b.kind === 'city',
+                ).length;
+
+                return (
+                  <div
+                    key={p.id}
+                    className={`rounded-xl border px-2.5 py-1.5 transition ${
+                      isActing
+                        ? 'border-amber-400 bg-amber-500/18 shadow'
+                        : 'border-[#2A3F66]/60 bg-[#0D192D]/82'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className="h-3 w-3 shrink-0 rounded-full border border-white/80"
+                          style={{ backgroundColor: PLAYER_COLOR_HEX[p.color] }}
+                        />
+                        <span className="truncate text-[11px] font-extrabold text-white">
+                          {p.username}
+                        </span>
+                      </div>
+                      <span
+                        title="Điểm tạm tính công khai"
+                        className="ml-1 flex shrink-0 items-center gap-0.5 rounded bg-slate-950/90 px-1.5 py-0.5 text-[10.5px] font-black text-amber-400"
+                      >
+                        <Crown className="h-2.5 w-2.5" />
+                        {vp.publicVP}
+                      </span>
+                    </div>
+
+                    <div className="mt-1 flex items-center justify-between text-[9.5px] font-semibold text-slate-300">
+                      <span className="flex items-center gap-1.5">
+                        <span
+                          title="Số lá tài nguyên trên tay"
+                          className={cardsCount >= robberHandLimit ? 'font-bold text-red-400' : ''}
+                        >
+                          🃏{cardsCount}
+                        </span>
+                        <span title="Số Nhà (Settlement)">🏠{oppSettlements}</span>
+                        <span title="Số Thành Phố (City)">🏰{oppCities}</span>
+                        <span title="Số thẻ Dev chưa dùng">📜{oppDevCount}</span>
+                        <span title="Số thẻ Hiệp Sĩ đã xài">⚔️{p.knightsPlayed}</span>
+                      </span>
+                      <span className="flex gap-0.5">
+                        {match.longestRoadHolderId === p.id && (
+                          <span title="Đường dài nhất (+2 VP)">🏆</span>
+                        )}
+                        {match.largestArmyHolderId === p.id && (
+                          <span title="Quân đội mạnh nhất (+2 VP)">🛡️</span>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex items-center justify-around pt-0.5">
+              {opponents.map((p) => {
+                const vp = getPlayerVictoryPoints(match, p.id);
+                return (
+                  <div key={p.id} className="flex items-center gap-1 text-[10.5px] font-black">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: PLAYER_COLOR_HEX[p.color] }}
+                    />
+                    <span className="text-amber-300">{vp.publicVP}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Chuỗi Thông Báo Hành Động Trực Tiếp (Xây nhà, xây đường, lên TP, tiến đến cảng, cướp...) */}
+        {actionToasts.length > 0 && (
+          <div className="pointer-events-none mt-2 space-y-1.5">
+            {actionToasts.map((toast) => (
+              <div
+                key={toast.id}
+                style={{ animation: 'bannerPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+                className="w-64 rounded-xl border border-amber-400/45 bg-slate-950/92 px-3 py-1.5 text-[10.5px] leading-snug font-bold text-amber-100 shadow-xl backdrop-blur"
+              >
+                {toast.text}
+              </div>
+            ))}
+          </div>
+        )}
+      </aside>
 
       {/* ==================== 3. GÓC PHẢI TRÊN: HƯỚNG DẪN + ÂM THANH + NHẬT KÝ + THOÁT TRẬN ==================== */}
       <aside className="absolute top-2.5 right-3 z-20 flex flex-col items-end gap-1.5">
@@ -702,10 +867,10 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
         </div>
       )}
 
-      {/* ==================== 4. THANH TASKBAR DƯỚI: ĐIỂM x/10 + 5 TÀI NGUYÊN + HÀNH ĐỘNG GỌN + LÁ DEV ==================== */}
+      {/* ==================== 4. THANH TASKBAR DƯỚI: ĐIỂM x/10 + 5 TÀI NGUYÊN + THẺ DEV 3D + HÀNH ĐỘNG GỌN ==================== */}
       <div className="pointer-events-none absolute right-0 bottom-2.5 left-0 z-20 flex items-end justify-center px-3">
-        <div className="pointer-events-auto flex max-w-[calc(100vw-210px)] flex-wrap items-center gap-2.5 rounded-3xl border border-[#2A3F66]/90 bg-slate-950/88 px-3.5 py-2 shadow-[0_14px_34px_rgba(0,0,0,0.85)] backdrop-blur-md">
-          {/* 4.1 Điểm VP x/10 (hoặc x/12 tùy trận) */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 rounded-3xl border border-[#2A3F66]/90 bg-slate-950/88 px-3.5 py-2 shadow-[0_14px_34px_rgba(0,0,0,0.85)] backdrop-blur-md">
+          {/* 4.1 Điểm VP x/10 (hoặc x/12 tùy trận) + Round */}
           <div className="flex flex-col items-center justify-center rounded-2xl border border-amber-400/45 bg-gradient-to-b from-amber-500/18 to-[#0B1526] px-3 py-1.5 text-center">
             <div className="flex items-center gap-1.5">
               <span
@@ -718,7 +883,7 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
               </span>
             </div>
             <div className="mt-0.5 flex items-center gap-1 text-[9.5px] font-bold text-slate-300">
-              <span>{onlineRoomCode ? `#${onlineRoomCode} • ` : ''}V{match.turnNumber}</span>
+              <span>{roundLabel}</span>
               {match.longestRoadHolderId === viewingPlayer.id && <span title="Đường dài nhất (+2 VP)">🏆</span>}
               {match.largestArmyHolderId === viewingPlayer.id && <span title="Quân đội mạnh nhất (+2 VP)">🛡️</span>}
             </div>
@@ -726,7 +891,7 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
 
           <div className="hidden h-10 w-px bg-[#2A3F66] sm:block" />
 
-          {/* 4.2 5 Loại Tài Nguyên */}
+          {/* 4.2 5 Loại Tài Nguyên + Các Lá Dev Đang Có (hiển thị dạng lá bài 3D, rê chuột xem chức năng) */}
           <div className="-mt-6 flex items-end gap-1.5">
             {ALL_RESOURCES.map((res, idx) => (
               <ResourceCard3D
@@ -734,10 +899,40 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
                 resource={res}
                 count={viewingPlayer.resources[res]}
                 harborRate={viewingHarborInfo.rates[res]}
-                fanAngleDeg={(idx - 2) * 2.2}
+                fanAngleDeg={(idx - 2) * 2.0}
                 size="hand"
               />
             ))}
+
+            {ownedDevStacks.length > 0 && (
+              <>
+                <div className="mx-0.5 mb-2 h-12 w-px bg-purple-400/45" />
+                {ownedDevStacks.map((stack, idx) => (
+                  <DevCard3D
+                    key={stack.type}
+                    type={stack.type}
+                    count={stack.count}
+                    playable={Boolean(stack.playableCard)}
+                    waitingNextTurn={stack.waitingNextTurn}
+                    fanAngleDeg={(idx - (ownedDevStacks.length - 1) / 2) * 2.2}
+                    onClick={() => {
+                      if (!stack.playableCard) return;
+                      playClickSound(soundEnabled);
+                      if (
+                        stack.playableCard.type === 'year_of_plenty' ||
+                        stack.playableCard.type === 'monopoly'
+                      ) {
+                        setPendingDevCardId(stack.playableCard.id);
+                      } else {
+                        setMatch((prev) =>
+                          actionPlayDevCard(prev, actingPlayerId, stack.playableCard!.id),
+                        );
+                      }
+                    }}
+                  />
+                ))}
+              </>
+            )}
           </div>
 
           <div className="hidden h-10 w-px bg-[#2A3F66] sm:block" />
@@ -825,7 +1020,7 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
                 title={`Mua thẻ Dev (1 Cừu + 1 Lúa + 1 Đá) • Kho còn ${match.devDeck.length}`}
                 className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#2A3F66] bg-[#162642] px-2 py-1 text-[11px] font-extrabold text-slate-100 transition hover:border-purple-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
               >
-                <Shield className="h-3 w-3 text-purple-400" /> +Dev
+                <Shield className="h-3 w-3 text-purple-400" /> +Dev ({match.devDeck.length})
               </button>
 
               <button
@@ -840,78 +1035,6 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
                 Qua lượt →
               </button>
             </div>
-          </div>
-
-          <div className="hidden h-10 w-px bg-[#2A3F66] md:block" />
-
-          {/* 4.4 Các Lá Dev Đang Có Trực Tiếp Trên Taskbar */}
-          <div className="flex max-w-[230px] flex-col gap-1">
-            <div className="flex items-center justify-between gap-2 text-[9.5px] font-black tracking-wide text-purple-300 uppercase">
-              <span className="flex items-center gap-1">
-                <ScrollText className="h-3 w-3" /> Thẻ Dev ({unplayedDevCards.length})
-              </span>
-              <span className="text-slate-400">Kho:{match.devDeck.length}</span>
-            </div>
-            {unplayedDevCards.length === 0 ? (
-              <div className="rounded-xl border border-[#2A3F66]/70 bg-[#0B1629]/80 px-2.5 py-1.5 text-[10px] font-semibold text-slate-400">
-                Chưa có thẻ Dev
-              </div>
-            ) : (
-              <div className="flex max-h-12 flex-wrap gap-1 overflow-y-auto">
-                {unplayedDevCards.map((c) => {
-                  const meta = DEV_CARD_META[c.type];
-                  const boughtSameTurn = c.boughtTurn === match.turnNumber;
-                  const canPlayThis =
-                    isHumanTurnNow &&
-                    viewingPlayer.id === actingPlayerId &&
-                    !c.played &&
-                    c.type !== 'victory_point' &&
-                    !boughtSameTurn &&
-                    !match.devCardPlayedThisTurn &&
-                    (match.phase === 'main_turn' ||
-                      (match.phase === 'roll_dice' && c.type === 'knight'));
-
-                  if (c.type === 'victory_point') {
-                    return (
-                      <span
-                        key={c.id}
-                        title={`${meta.title} (Tự cộng +1 VP)`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2 py-1 text-[10px] font-extrabold text-amber-200"
-                      >
-                        {meta.badge} {meta.shortTitle}
-                      </span>
-                    );
-                  }
-
-                  return (
-                    <button
-                      key={c.id}
-                      disabled={!canPlayThis}
-                      title={
-                        boughtSameTurn
-                          ? `${meta.title} (Chờ lượt sau mới dùng được)`
-                          : `${meta.title} — Bấm để kích hoạt`
-                      }
-                      onClick={() => {
-                        playClickSound(soundEnabled);
-                        if (c.type === 'year_of_plenty' || c.type === 'monopoly') {
-                          setPendingDevCardId(c.id);
-                        } else {
-                          setMatch((prev) => actionPlayDevCard(prev, actingPlayerId, c.id));
-                        }
-                      }}
-                      className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-extrabold transition ${
-                        canPlayThis
-                          ? 'border-purple-400 bg-purple-500/25 text-purple-100 hover:bg-purple-500/45'
-                          : 'border-[#2A3F66] bg-[#0B1629] text-slate-400 opacity-60'
-                      }`}
-                    >
-                      {meta.badge} {meta.shortTitle}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
         </div>
       </div>

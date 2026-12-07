@@ -25,6 +25,7 @@ import {
   loadTeamKayKitBuilding,
   setTerrainHexRobberDarkened,
 } from './kaykitAssetLoader';
+import { Minimap2D } from './Minimap2D';
 
 export type BoardActionMode = 'none' | 'road' | 'settlement' | 'city' | 'robber';
 
@@ -1022,38 +1023,23 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
         </div>
       )}
 
-      {/* Điều khiển Camera 3D gọn gàng ở góc trái dưới */}
-      <div className="absolute bottom-3 left-3 z-20 hidden flex-col items-start gap-1 lg:flex">
-        <div className="flex items-center gap-1 rounded-xl border border-[#2A3F66] bg-slate-950/82 p-1 text-[10.5px] font-extrabold text-slate-200 shadow-xl backdrop-blur">
-          <button
-            onClick={() => adjustZoom(1.16)}
-            className="flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-lg bg-[#162642] hover:bg-[#223962] active:scale-90"
-          >
-            −
-          </button>
-          <span className="min-w-9 text-center text-[10px] font-black text-amber-300">
-            {zoomPct}%
-          </span>
-          <button
-            onClick={() => adjustZoom(0.86)}
-            className="flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-lg bg-[#162642] hover:bg-[#223962] active:scale-90"
-          >
-            +
-          </button>
-          <button
-            onClick={cycleCameraAngle}
-            className="cursor-pointer rounded-lg bg-amber-500/25 px-2 py-1 text-[10px] font-black text-amber-300"
-          >
-            {cameraTiltLabel}
-          </button>
-          <button
-            onClick={resetCamera}
-            className="cursor-pointer rounded-lg bg-[#162642] px-1.5 py-1 text-[10px] font-bold text-sky-300 hover:bg-[#223962]"
-          >
-            Reset
-          </button>
-        </div>
-      </div>
+      {/* Minimap 2D kéo thả tự do + tích hợp Tỉ lệ map (%) và Góc độ Camera 3D ngay phía trên */}
+      <Minimap2D
+        tiles={tiles}
+        graph={graph}
+        hexRadius={hexRadius}
+        roads={roads}
+        buildings={buildings}
+        rolledSum={rolledSum}
+        cameraControls={{
+          zoomPct,
+          cameraTiltLabel,
+          onZoomOut: () => adjustZoom(1.16),
+          onZoomIn: () => adjustZoom(0.86),
+          onCycleAngle: cycleCameraAngle,
+          onResetCamera: resetCamera,
+        }}
+      />
     </div>
   );
 };
