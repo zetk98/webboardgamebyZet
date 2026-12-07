@@ -1,23 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Anchor,
+  BookOpen,
   Building2,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Crown,
   Dices,
-  Eye,
-  Gauge,
   Hammer,
   Home,
+  LogOut,
   MessageSquare,
   Repeat,
   ScrollText,
   Shield,
   Sparkles,
   Trophy,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -35,6 +34,7 @@ import {
   actionUpgradeCity,
   ALL_RESOURCES,
   BasicMatchState,
+  BasicRulesConfig,
   BUILDING_COSTS,
   canAfford,
   DEV_CARD_META,
@@ -65,6 +65,7 @@ import {
   playWoodPlaceSound,
 } from '../../utils/soundFx';
 import { BasicBoard3D, BoardActionMode } from './BasicBoard3D';
+import { BasicRulesView } from './BasicRulesView';
 import { Minimap2D } from './Minimap2D';
 
 interface BasicMatchScreenProps {
@@ -72,32 +73,33 @@ interface BasicMatchScreenProps {
   setMatch: React.Dispatch<React.SetStateAction<BasicMatchState>>;
   playMode: 'vs_bot' | 'hotseat';
   soundEnabled: boolean;
+  onToggleSound?: () => void;
+  rulesConfig?: BasicRulesConfig;
   onlineRoomCode?: string | null;
   onlineMyPlayerId?: string | null;
   isOnlineRoomHost?: boolean;
-  onLeaveOnlineRoom?: () => void;
+  onExitMatch: () => void;
   onStartNewMatch: () => void;
 }
-
-type RightDrawerTab = 'none' | 'harbor' | 'dev' | 'log';
 
 export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
   match,
   setMatch,
   playMode,
   soundEnabled,
+  onToggleSound,
+  rulesConfig,
   onlineRoomCode,
   onlineMyPlayerId,
   isOnlineRoomHost = true,
-  onLeaveOnlineRoom,
+  onExitMatch,
   onStartNewMatch,
 }) => {
   const [manualBuildMode, setManualBuildMode] = useState<'none' | 'road' | 'settlement' | 'city'>('none');
-  const [showEmptyFrameOnly, setShowEmptyFrameOnly] = useState(false);
-  const [leaderboardCollapsed, setLeaderboardCollapsed] = useState(false);
-  const [rightTab, setRightTab] = useState<RightDrawerTab>('none');
+  const [showLogPanel, setShowLogPanel] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
   const [selectedTile, setSelectedTile] = useState<HexTile | null>(null);
-  const [pacingSpeed, setPacingSpeed] = useState<'relaxed' | 'normal'>('relaxed');
+  const [pacingSpeed] = useState<'relaxed' | 'normal'>('relaxed');
   const [ruleToast, setRuleToast] = useState<string | null>(null);
   const [cardFlights, setCardFlights] = useState<CardFlightItem[]>([]);
   const [actionToasts, setActionToasts] = useState<Array<{ id: string; text: string }>>([]);
@@ -551,7 +553,8 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
 
   const rolledSum = match.lastDice ? match.lastDice[0] + match.lastDice[1] : null;
   const pendingDevCard = viewingPlayer.devCards.find((c) => c.id === pendingDevCardId) ?? null;
-  const unplayedDevCount = viewingPlayer.devCards.filter((c) => !c.played).length;
+  const unplayedDevCards = viewingPlayer.devCards.filter((c) => !c.played);
+  const viewingPlayerVP = getPlayerVictoryPoints(match, viewingPlayer.id);
 
   return (
     <div className="relative h-full w-full flex-1 overflow-hidden select-none">
@@ -565,7 +568,7 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
           harvestHighlightActive={harvestHighlightActive}
           latestActionSeq={match.actionCounter}
           robberActionSeq={match.robberActionSeq}
-          showEmptyFrameOnly={showEmptyFrameOnly}
+          showEmptyFrameOnly={false}
           actionMode={effectiveBoardMode}
           activePlayerId={actingPlayerId}
           activePlayerColor={actingPlayer.color}
@@ -606,310 +609,85 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
         />
       </div>
 
-      {/* ==================== 2. GÓC TRÁI TRÊN: BẢNG XẾP HẠNG RÚT GỌN ==================== */}
-      <aside className="absolute top-2.5 left-3 z-20 w-52">
-        <div className="rounded-2xl border border-[#2A3F66]/85 bg-slate-950/80 p-2 shadow-xl backdrop-blur-md">
-          <div className="flex items-center justify-between px-1 pb-1">
-            <div className="min-w-0">
-              <div className="text-[10.5px] font-black tracking-wider text-amber-300 uppercase">
-                {onlineRoomCode ? `#${onlineRoomCode} • ` : ''}Vòng {match.turnNumber} • {match.victoryPointsToWin} VP
-              </div>
-              <div className="truncate text-[9.5px] font-semibold text-slate-400">
-                {match.mapName}
-              </div>
-            </div>
-            <button
-              onClick={() => setLeaderboardCollapsed((c) => !c)}
-              className="cursor-pointer rounded-md p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+      {/* ==================== 2. GÓC TRÁI TRÊN: CHỈ THÔNG BÁO HÀNH ĐỘNG TRỰC TIẾP (KHÔNG BẢNG XẾP HẠNG) ==================== */}
+      {actionToasts.length > 0 && (
+        <aside className="pointer-events-none absolute top-3 left-3 z-20 space-y-1.5">
+          {actionToasts.map((toast) => (
+            <div
+              key={toast.id}
+              style={{ animation: 'bannerPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+              className="w-64 rounded-xl border border-amber-400/45 bg-slate-950/90 px-3 py-1.5 text-[10.5px] leading-snug font-bold text-amber-100 shadow-xl backdrop-blur"
             >
-              {leaderboardCollapsed ? (
-                <ChevronDown className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronUp className="h-3.5 w-3.5" />
-              )}
-            </button>
-          </div>
-
-          {!leaderboardCollapsed ? (
-            <div className="space-y-1">
-              {match.players.map((p) => {
-                const isActing = p.id === actingPlayerId;
-                const vp = getPlayerVictoryPoints(match, p.id);
-                const isSelf = p.id === viewingPlayer.id || match.phase === 'finished';
-                const cardsCount = totalResources(p.resources);
-
-                return (
-                  <div
-                    key={p.id}
-                    className={`rounded-xl border px-2.5 py-1.5 transition ${
-                      isActing
-                        ? 'border-amber-400 bg-amber-500/18 shadow'
-                        : 'border-[#2A3F66]/60 bg-[#0D192D]/80'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className="h-3 w-3 shrink-0 rounded-full border border-white/80"
-                          style={{ backgroundColor: PLAYER_COLOR_HEX[p.color] }}
-                        />
-                        <span className="truncate text-[11px] font-extrabold text-white">
-                          {p.username}
-                        </span>
-                      </div>
-                      <span className="ml-1 flex shrink-0 items-center gap-0.5 rounded bg-slate-950/90 px-1.5 py-0.5 text-[10.5px] font-black text-amber-400">
-                        <Crown className="h-2.5 w-2.5" />
-                        {isSelf ? vp.totalVP : vp.publicVP}
-                      </span>
-                    </div>
-
-                    <div className="mt-0.5 flex items-center justify-between text-[9.5px] font-semibold text-slate-300">
-                      <span className={cardsCount >= robberHandLimit ? 'font-bold text-red-400' : ''}>
-                        🃏{cardsCount} • 📜{p.devCards.filter((c) => !c.played).length} • ⚔️
-                        {p.knightsPlayed} • 🛣️{p.longestRoadLength}
-                      </span>
-                      <span className="flex gap-0.5">
-                        {match.longestRoadHolderId === p.id && <span title="Đường dài nhất (+2)">🏆</span>}
-                        {match.largestArmyHolderId === p.id && <span title="Quân đội mạnh nhất (+2)">🛡️</span>}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
+              {toast.text}
             </div>
-          ) : (
-            <div className="flex items-center justify-around pt-0.5">
-              {match.players.map((p) => {
-                const vp = getPlayerVictoryPoints(match, p.id);
-                return (
-                  <div key={p.id} className="flex items-center gap-1 text-[10.5px] font-black">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: PLAYER_COLOR_HEX[p.color] }}
-                    />
-                    <span className="text-amber-300">{vp.publicVP}</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+          ))}
+        </aside>
+      )}
 
-        {/* Chuỗi Thông Báo Hành Động Trực Tiếp (Xây đường, xây nhà, lên TP, tiến đến cảng...) */}
-        {actionToasts.length > 0 && (
-          <div className="pointer-events-none mt-2 space-y-1.5">
-            {actionToasts.map((toast) => (
-              <div
-                key={toast.id}
-                style={{ animation: 'bannerPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
-                className="w-64 rounded-xl border border-amber-400/45 bg-slate-950/90 px-3 py-1.5 text-[10.5px] leading-snug font-bold text-amber-100 shadow-xl backdrop-blur"
-              >
-                {toast.text}
-              </div>
-            ))}
-          </div>
-        )}
-      </aside>
-
-      {/* ==================== 3. GÓC PHẢI TRÊN: TỐC ĐỘ TRẬN + CẢNG + DEV + LOG RÚT GỌN ==================== */}
+      {/* ==================== 3. GÓC PHẢI TRÊN: HƯỚNG DẪN + ÂM THANH + NHẬT KÝ + THOÁT TRẬN ==================== */}
       <aside className="absolute top-2.5 right-3 z-20 flex flex-col items-end gap-1.5">
-        <div className="flex items-center gap-1 rounded-2xl border border-[#2A3F66]/85 bg-slate-950/82 p-1 shadow-xl backdrop-blur-md">
+        <div className="flex items-center gap-1 rounded-2xl border border-[#2A3F66]/85 bg-slate-950/84 p-1 shadow-xl backdrop-blur-md">
           <button
-            onClick={() => setPacingSpeed((s) => (s === 'relaxed' ? 'normal' : 'relaxed'))}
-            title="Chỉnh nhịp độ đánh của đối thủ AI"
-            className="flex cursor-pointer items-center gap-1 rounded-xl bg-[#14233D] px-2.5 py-1.5 text-[10.5px] font-extrabold text-sky-300 hover:bg-[#1E3358]"
+            onClick={() => {
+              playClickSound(soundEnabled);
+              setShowGuideModal(true);
+            }}
+            className="flex cursor-pointer items-center gap-1 rounded-xl bg-[#14233D] px-2.5 py-1.5 text-[11px] font-extrabold text-sky-300 transition hover:bg-[#1E3358]"
           >
-            <Gauge className="h-3 w-3" />
-            {pacingSpeed === 'relaxed' ? 'Nhịp Chậm' : 'Nhịp Vừa'}
+            <BookOpen className="h-3.5 w-3.5" /> Hướng dẫn
           </button>
 
-          <button
-            onClick={() => setShowEmptyFrameOnly((v) => !v)}
-            className={`flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[10.5px] font-extrabold transition ${
-              showEmptyFrameOnly
-                ? 'bg-sky-500 text-slate-950'
-                : 'bg-[#14233D] text-slate-300 hover:text-white'
-            }`}
-          >
-            <Eye className="h-3 w-3" /> Khung
-          </button>
+          {onToggleSound && (
+            <button
+              onClick={onToggleSound}
+              title={soundEnabled ? 'Tắt âm thanh' : 'Bật âm thanh'}
+              className="flex cursor-pointer items-center rounded-xl bg-[#14233D] px-2 py-1.5 text-slate-300 transition hover:bg-[#1E3358] hover:text-white"
+            >
+              {soundEnabled ? <Volume2 className="h-3.5 w-3.5 text-emerald-300" /> : <VolumeX className="h-3.5 w-3.5 text-slate-400" />}
+            </button>
+          )}
 
           <button
-            onClick={() => setRightTab((t) => (t === 'harbor' ? 'none' : 'harbor'))}
-            className={`flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[10.5px] font-extrabold transition ${
-              rightTab === 'harbor'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'bg-[#14233D] text-emerald-300 hover:bg-[#1E3358]'
-            }`}
-          >
-            <Anchor className="h-3 w-3" /> Cảng ({viewingHarborInfo.ownedHarbors.length}/{match.graph.harbors.length})
-          </button>
-
-          <button
-            onClick={() => setRightTab((t) => (t === 'dev' ? 'none' : 'dev'))}
-            className={`flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[10.5px] font-extrabold transition ${
-              rightTab === 'dev'
-                ? 'bg-purple-400 text-slate-950'
-                : 'bg-[#14233D] text-purple-300 hover:bg-[#1E3358]'
-            }`}
-          >
-            <ScrollText className="h-3 w-3" /> Dev ({unplayedDevCount})
-          </button>
-
-          <button
-            onClick={() => setRightTab((t) => (t === 'log' ? 'none' : 'log'))}
-            className={`flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[10.5px] font-extrabold transition ${
-              rightTab === 'log'
+            onClick={() => setShowLogPanel((v) => !v)}
+            className={`flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+              showLogPanel
                 ? 'bg-amber-400 text-slate-950'
                 : 'bg-[#14233D] text-amber-300 hover:bg-[#1E3358]'
             }`}
           >
-            <MessageSquare className="h-3 w-3" /> Log
+            <MessageSquare className="h-3.5 w-3.5" /> Log
+          </button>
+
+          <button
+            onClick={() => {
+              playClickSound(soundEnabled);
+              onExitMatch();
+            }}
+            className="flex cursor-pointer items-center gap-1 rounded-xl border border-rose-500/45 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-200 transition hover:bg-rose-500/30 hover:text-white"
+          >
+            <LogOut className="h-3.5 w-3.5" /> Thoát trận
           </button>
         </div>
 
-        {rightTab === 'none' && match.logs[0] && (
-          <div
-            onClick={() => setRightTab('log')}
-            className="max-w-76 cursor-pointer truncate rounded-xl border border-[#2A3F66]/60 bg-slate-950/75 px-3 py-1 text-[10.5px] text-slate-200 backdrop-blur hover:border-amber-400/50"
-          >
-            {match.logs[0]}
-          </div>
-        )}
-
-        {rightTab !== 'none' && (
-          <div className="w-74 rounded-2xl border border-[#2A3F66] bg-slate-950/92 p-3 shadow-2xl backdrop-blur-md">
-            {rightTab === 'harbor' && (
-              <div>
-                <div className="mb-2 flex items-center justify-between text-[11px] font-black text-emerald-300 uppercase">
-                  <span>⚓ Tỷ Lệ Đổi Cảng Hiện Tại</span>
-                  <button onClick={() => setRightTab('none')} className="cursor-pointer text-slate-400 hover:text-white">
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+        {showLogPanel && (
+          <div className="w-72 rounded-2xl border border-[#2A3F66] bg-slate-950/92 p-3 shadow-2xl backdrop-blur-md">
+            <div className="mb-1.5 flex items-center justify-between text-[11px] font-black text-amber-300 uppercase">
+              <span>💬 Nhật Ký Ván Đấu</span>
+              <button onClick={() => setShowLogPanel(false)} className="cursor-pointer text-slate-400 hover:text-white">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="max-h-52 space-y-1 overflow-y-auto pr-1 text-[10.5px] text-slate-200">
+              {match.logs.map((item, i) => (
+                <div key={i} className="rounded-lg bg-[#0B1629] px-2 py-1 leading-snug">
+                  {item}
                 </div>
-                <div className="grid grid-cols-5 gap-1 text-center text-[10px]">
-                  {ALL_RESOURCES.map((r) => {
-                    const rate = viewingHarborInfo.rates[r];
-                    return (
-                      <div
-                        key={r}
-                        className={`rounded-lg border py-1 font-extrabold ${
-                          rate === 2
-                            ? 'border-emerald-400 bg-emerald-950/70 text-emerald-300'
-                            : rate === 3
-                              ? 'border-amber-400 bg-amber-950/60 text-amber-300'
-                              : 'border-[#2A3F66] bg-[#0B1629] text-slate-400'
-                        }`}
-                      >
-                        <div>{RESOURCE_META[r].shortLabel}</div>
-                        <div className="font-black">{rate}:1</div>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="mt-2.5 border-t border-[#2A3F66] pt-2 text-[10px] text-slate-300">
-                  <div className="font-bold text-amber-300">Bảng giá xây dựng:</div>
-                  <div className="mt-1 grid grid-cols-2 gap-1">
-                    <span>🛣️ Đường: Gỗ+Gạch</span>
-                    <span>🏠 Nhà: Gỗ+Gạch+Cừu+Lúa</span>
-                    <span>🏰 TP: 2 Lúa + 3 Đá</span>
-                    <span>📜 Dev: Cừu+Lúa+Đá</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {rightTab === 'dev' && (
-              <div>
-                <div className="mb-2 flex items-center justify-between text-[11px] font-black text-purple-300 uppercase">
-                  <span>📜 Thẻ Dev ({viewingPlayer.devCards.length})</span>
-                  <span className="text-[10px] text-slate-400">Kho còn: {match.devDeck.length}</span>
-                </div>
-                {viewingPlayer.devCards.length === 0 ? (
-                  <p className="text-[11px] text-slate-400">
-                    Chưa có thẻ Phát triển (1 Cừu + 1 Lúa + 1 Đá).
-                  </p>
-                ) : (
-                  <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-                    {viewingPlayer.devCards.map((c) => {
-                      const meta = DEV_CARD_META[c.type];
-                      const boughtSameTurn = c.boughtTurn === match.turnNumber;
-                      const canPlayThis =
-                        isHumanTurnNow &&
-                        viewingPlayer.id === actingPlayerId &&
-                        !c.played &&
-                        c.type !== 'victory_point' &&
-                        !boughtSameTurn &&
-                        !match.devCardPlayedThisTurn &&
-                        (match.phase === 'main_turn' ||
-                          (match.phase === 'roll_dice' && c.type === 'knight'));
-
-                      return (
-                        <div
-                          key={c.id}
-                          className={`flex items-center justify-between rounded-xl border px-2.5 py-1.5 text-[10.5px] ${
-                            c.played ? 'border-slate-800 opacity-45' : 'border-[#2A3F66] bg-[#0B1629]'
-                          }`}
-                        >
-                          <div>
-                            <div className="font-extrabold text-white">
-                              {meta.badge} {meta.shortTitle}
-                            </div>
-                            <div className="text-[9.5px] text-slate-400">
-                              {c.played
-                                ? 'Đã dùng'
-                                : c.type === 'victory_point'
-                                  ? 'Tự cộng +1 VP'
-                                  : boughtSameTurn
-                                    ? 'Chờ lượt sau'
-                                    : 'Sẵn sàng dùng'}
-                            </div>
-                          </div>
-                          {!c.played && c.type !== 'victory_point' && (
-                            <button
-                              disabled={!canPlayThis}
-                              onClick={() => {
-                                playClickSound(soundEnabled);
-                                if (c.type === 'year_of_plenty' || c.type === 'monopoly') {
-                                  setPendingDevCardId(c.id);
-                                } else {
-                                  setMatch((prev) => actionPlayDevCard(prev, actingPlayerId, c.id));
-                                }
-                              }}
-                              className="cursor-pointer rounded-lg bg-amber-400 px-2 py-1 text-[10px] font-black text-slate-950 disabled:opacity-30"
-                            >
-                              Dùng
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {rightTab === 'log' && (
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-[11px] font-black text-amber-300 uppercase">
-                  <span>💬 Nhật Ký Ván Đấu</span>
-                  <button onClick={() => setRightTab('none')} className="cursor-pointer text-slate-400 hover:text-white">
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <div className="max-h-52 space-y-1 overflow-y-auto pr-1 text-[10.5px] text-slate-200">
-                  {match.logs.map((item, i) => (
-                    <div key={i} className="rounded-lg bg-[#0B1629] px-2 py-1 leading-snug">
-                      {item}
-                    </div>
-                  ))}
-                </div>
-                {selectedTile && (
-                  <div className="mt-2 rounded-lg bg-sky-950/40 px-2 py-1 text-[10px] text-sky-200">
-                    Ô đang chọn: <strong className="uppercase">{selectedTile.terrain}</strong> • Số{' '}
-                    <strong>{selectedTile.numberToken ?? 'Sa mạc'}</strong>
-                  </div>
-                )}
+              ))}
+            </div>
+            {selectedTile && (
+              <div className="mt-2 rounded-lg bg-sky-950/40 px-2 py-1 text-[10px] text-sky-200">
+                Ô đang chọn: <strong className="uppercase">{selectedTile.terrain}</strong> • Số{' '}
+                <strong>{selectedTile.numberToken ?? 'Sa mạc'}</strong>
               </div>
             )}
           </div>
@@ -924,116 +702,237 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
         </div>
       )}
 
-      {/* ==================== 4. CẠNH DƯỚI: KHAY BÀI 3D KÉO NHÔ LÊN + CỤM NÚT HÀNH ĐỘNG ==================== */}
+      {/* ==================== 4. THANH TASKBAR DƯỚI: ĐIỂM x/10 + 5 TÀI NGUYÊN + HÀNH ĐỘNG GỌN + LÁ DEV ==================== */}
       <div className="pointer-events-none absolute right-0 bottom-2.5 left-0 z-20 flex items-end justify-center px-3">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-3xl border border-[#2A3F66]/90 bg-slate-950/86 px-4 py-2 shadow-[0_14px_34px_rgba(0,0,0,0.85)] backdrop-blur-md">
-          <div className="-mt-6 flex items-end gap-2 pr-1">
+        <div className="pointer-events-auto flex max-w-[calc(100vw-210px)] flex-wrap items-center gap-2.5 rounded-3xl border border-[#2A3F66]/90 bg-slate-950/88 px-3.5 py-2 shadow-[0_14px_34px_rgba(0,0,0,0.85)] backdrop-blur-md">
+          {/* 4.1 Điểm VP x/10 (hoặc x/12 tùy trận) */}
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-amber-400/45 bg-gradient-to-b from-amber-500/18 to-[#0B1526] px-3 py-1.5 text-center">
+            <div className="flex items-center gap-1.5">
+              <span
+                className="h-2.5 w-2.5 rounded-full border border-white/80"
+                style={{ backgroundColor: PLAYER_COLOR_HEX[viewingPlayer.color] }}
+              />
+              <Crown className="h-3.5 w-3.5 text-amber-400" />
+              <span className="text-sm font-black tracking-tight text-amber-300">
+                {viewingPlayerVP.totalVP}/{match.victoryPointsToWin}
+              </span>
+            </div>
+            <div className="mt-0.5 flex items-center gap-1 text-[9.5px] font-bold text-slate-300">
+              <span>{onlineRoomCode ? `#${onlineRoomCode} • ` : ''}V{match.turnNumber}</span>
+              {match.longestRoadHolderId === viewingPlayer.id && <span title="Đường dài nhất (+2 VP)">🏆</span>}
+              {match.largestArmyHolderId === viewingPlayer.id && <span title="Quân đội mạnh nhất (+2 VP)">🛡️</span>}
+            </div>
+          </div>
+
+          <div className="hidden h-10 w-px bg-[#2A3F66] sm:block" />
+
+          {/* 4.2 5 Loại Tài Nguyên */}
+          <div className="-mt-6 flex items-end gap-1.5">
             {ALL_RESOURCES.map((res, idx) => (
               <ResourceCard3D
                 key={res}
                 resource={res}
                 count={viewingPlayer.resources[res]}
                 harborRate={viewingHarborInfo.rates[res]}
-                fanAngleDeg={(idx - 2) * 2.8}
+                fanAngleDeg={(idx - 2) * 2.2}
                 size="hand"
               />
             ))}
           </div>
 
-          <div className="hidden h-11 w-px bg-[#2A3F66] sm:block" />
+          <div className="hidden h-10 w-px bg-[#2A3F66] sm:block" />
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              disabled={!isHumanTurnNow || match.phase !== 'roll_dice' || diceStage.open}
-              onClick={() => launchSharedDiceRoll(actingPlayerId, false)}
-              className={`flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
-                isHumanTurnNow && match.phase === 'roll_dice'
-                  ? 'animate-pulse bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 text-slate-950 shadow-lg shadow-amber-500/40'
-                  : 'border border-[#2A3F66] bg-[#14233D] text-amber-300'
-              }`}
-            >
-              <Dices className="h-4 w-4" />
-              {match.lastDice && match.phase !== 'roll_dice'
-                ? `${match.lastDice[0]}+${match.lastDice[1]}=${rolledSum}`
-                : 'Đổ Xúc Xắc'}
-            </button>
+          {/* 4.3 Cụm Chức Năng Gọn Gàng (2 hàng nhỏ) */}
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-1">
+              <button
+                disabled={!isHumanTurnNow || match.phase !== 'roll_dice' || diceStage.open}
+                onClick={() => launchSharedDiceRoll(actingPlayerId, false)}
+                className={`flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-black transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
+                  isHumanTurnNow && match.phase === 'roll_dice'
+                    ? 'animate-pulse bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 text-slate-950 shadow-md shadow-amber-500/40'
+                    : 'border border-[#2A3F66] bg-[#14233D] text-amber-300'
+                }`}
+              >
+                <Dices className="h-3.5 w-3.5" />
+                {match.lastDice && match.phase !== 'roll_dice'
+                  ? `${match.lastDice[0]}+${match.lastDice[1]}=${rolledSum}`
+                  : 'Đổ'}
+              </button>
 
-            <button
-              disabled={tradeBtnDisabled}
-              onClick={() => {
-                playClickSound(soundEnabled);
-                setTradeFeedback(null);
-                setShowTradeModal(true);
-              }}
-              className="flex cursor-pointer items-center gap-1 rounded-xl border border-[#2A3F66] bg-[#162642] px-2.5 py-2 text-xs font-extrabold text-slate-100 transition hover:border-amber-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              <Repeat className="h-3.5 w-3.5 text-amber-400" /> Đổi Đồ
-            </button>
+              <button
+                onClick={() => handleClickBuildBtn('road')}
+                title="Xây Đường (1 Gỗ + 1 Gạch)"
+                className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-extrabold transition active:scale-95 ${
+                  manualBuildMode === 'road'
+                    ? 'border-emerald-300 bg-emerald-500 text-slate-950 shadow'
+                    : roadReady
+                      ? 'border-emerald-400/60 bg-[#162642] text-white hover:border-emerald-300'
+                      : 'border-[#2A3F66] bg-[#162642]/60 text-slate-400'
+                }`}
+              >
+                <Hammer className="h-3 w-3" /> Đường
+              </button>
 
-            <button
-              onClick={() => handleClickBuildBtn('road')}
-              className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-extrabold transition active:scale-95 ${
-                manualBuildMode === 'road'
-                  ? 'border-emerald-300 bg-emerald-500 text-slate-950 shadow-lg'
-                  : roadReady
-                    ? 'border-emerald-400/60 bg-[#162642] text-white hover:border-emerald-300'
-                    : 'border-[#2A3F66] bg-[#162642]/60 text-slate-400'
-              }`}
-            >
-              <Hammer className="h-3.5 w-3.5" /> Đường
-            </button>
+              <button
+                onClick={() => handleClickBuildBtn('settlement')}
+                title="Xây Nhà (1 Gỗ + 1 Gạch + 1 Cừu + 1 Lúa)"
+                className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-extrabold transition active:scale-95 ${
+                  manualBuildMode === 'settlement'
+                    ? 'border-sky-300 bg-sky-400 text-slate-950 shadow'
+                    : settlementReady
+                      ? 'border-sky-400/70 bg-[#162642] text-white hover:border-sky-300'
+                      : 'border-[#2A3F66] bg-[#162642]/60 text-slate-400'
+                }`}
+              >
+                <Home className="h-3 w-3" /> Nhà
+              </button>
 
-            <button
-              onClick={() => handleClickBuildBtn('settlement')}
-              className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-extrabold transition active:scale-95 ${
-                manualBuildMode === 'settlement'
-                  ? 'border-sky-300 bg-sky-400 text-slate-950 shadow-lg'
-                  : settlementReady
-                    ? 'border-sky-400/70 bg-[#162642] text-white hover:border-sky-300'
-                    : 'border-[#2A3F66] bg-[#162642]/60 text-slate-400'
-              }`}
-            >
-              <Home className="h-3.5 w-3.5" /> Nhà
-            </button>
+              <button
+                onClick={() => handleClickBuildBtn('city')}
+                title="Nâng Thành Phố (2 Lúa + 3 Đá)"
+                className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-extrabold transition active:scale-95 ${
+                  manualBuildMode === 'city'
+                    ? 'border-purple-300 bg-purple-400 text-slate-950 shadow'
+                    : cityReady
+                      ? 'border-purple-400/70 bg-[#162642] text-white hover:border-purple-300'
+                      : 'border-[#2A3F66] bg-[#162642]/60 text-slate-400'
+                }`}
+              >
+                <Building2 className="h-3 w-3" /> TP
+              </button>
+            </div>
 
-            <button
-              onClick={() => handleClickBuildBtn('city')}
-              className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-extrabold transition active:scale-95 ${
-                manualBuildMode === 'city'
-                  ? 'border-purple-300 bg-purple-400 text-slate-950 shadow-lg'
-                  : cityReady
-                    ? 'border-purple-400/70 bg-[#162642] text-white hover:border-purple-300'
-                    : 'border-[#2A3F66] bg-[#162642]/60 text-slate-400'
-              }`}
-            >
-              <Building2 className="h-3.5 w-3.5" /> TP
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                disabled={tradeBtnDisabled}
+                onClick={() => {
+                  playClickSound(soundEnabled);
+                  setTradeFeedback(null);
+                  setShowTradeModal(true);
+                }}
+                className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#2A3F66] bg-[#162642] px-2 py-1 text-[11px] font-extrabold text-slate-100 transition hover:border-amber-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <Repeat className="h-3 w-3 text-amber-400" /> Đổi
+              </button>
 
-            <button
-              disabled={!canAffordDev}
-              onClick={() => {
-                playWoodPlaceSound(soundEnabled);
-                setMatch((prev) => actionBuyDevCard(prev, actingPlayerId));
-              }}
-              className="flex cursor-pointer items-center gap-1 rounded-xl border border-[#2A3F66] bg-[#162642] px-2.5 py-2 text-xs font-extrabold text-slate-100 transition hover:border-purple-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              <Shield className="h-3.5 w-3.5 text-purple-400" /> +Dev
-            </button>
+              <button
+                disabled={!canAffordDev}
+                onClick={() => {
+                  playWoodPlaceSound(soundEnabled);
+                  setMatch((prev) => actionBuyDevCard(prev, actingPlayerId));
+                }}
+                title={`Mua thẻ Dev (1 Cừu + 1 Lúa + 1 Đá) • Kho còn ${match.devDeck.length}`}
+                className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#2A3F66] bg-[#162642] px-2 py-1 text-[11px] font-extrabold text-slate-100 transition hover:border-purple-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <Shield className="h-3 w-3 text-purple-400" /> +Dev
+              </button>
 
-            <button
-              disabled={!isHumanTurnNow || match.phase !== 'main_turn'}
-              onClick={() => {
-                playClickSound(soundEnabled);
-                setManualBuildMode('none');
-                setMatch((prev) => actionEndTurn(prev, actingPlayerId));
-              }}
-              className="cursor-pointer rounded-xl bg-gradient-to-r from-emerald-400 to-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              Qua Lượt →
-            </button>
+              <button
+                disabled={!isHumanTurnNow || match.phase !== 'main_turn'}
+                onClick={() => {
+                  playClickSound(soundEnabled);
+                  setManualBuildMode('none');
+                  setMatch((prev) => actionEndTurn(prev, actingPlayerId));
+                }}
+                className="flex-1 cursor-pointer rounded-xl bg-gradient-to-r from-emerald-400 to-emerald-500 px-2.5 py-1 text-[11px] font-black text-slate-950 shadow transition hover:brightness-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                Qua lượt →
+              </button>
+            </div>
+          </div>
+
+          <div className="hidden h-10 w-px bg-[#2A3F66] md:block" />
+
+          {/* 4.4 Các Lá Dev Đang Có Trực Tiếp Trên Taskbar */}
+          <div className="flex max-w-[230px] flex-col gap-1">
+            <div className="flex items-center justify-between gap-2 text-[9.5px] font-black tracking-wide text-purple-300 uppercase">
+              <span className="flex items-center gap-1">
+                <ScrollText className="h-3 w-3" /> Thẻ Dev ({unplayedDevCards.length})
+              </span>
+              <span className="text-slate-400">Kho:{match.devDeck.length}</span>
+            </div>
+            {unplayedDevCards.length === 0 ? (
+              <div className="rounded-xl border border-[#2A3F66]/70 bg-[#0B1629]/80 px-2.5 py-1.5 text-[10px] font-semibold text-slate-400">
+                Chưa có thẻ Dev
+              </div>
+            ) : (
+              <div className="flex max-h-12 flex-wrap gap-1 overflow-y-auto">
+                {unplayedDevCards.map((c) => {
+                  const meta = DEV_CARD_META[c.type];
+                  const boughtSameTurn = c.boughtTurn === match.turnNumber;
+                  const canPlayThis =
+                    isHumanTurnNow &&
+                    viewingPlayer.id === actingPlayerId &&
+                    !c.played &&
+                    c.type !== 'victory_point' &&
+                    !boughtSameTurn &&
+                    !match.devCardPlayedThisTurn &&
+                    (match.phase === 'main_turn' ||
+                      (match.phase === 'roll_dice' && c.type === 'knight'));
+
+                  if (c.type === 'victory_point') {
+                    return (
+                      <span
+                        key={c.id}
+                        title={`${meta.title} (Tự cộng +1 VP)`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2 py-1 text-[10px] font-extrabold text-amber-200"
+                      >
+                        {meta.badge} {meta.shortTitle}
+                      </span>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={c.id}
+                      disabled={!canPlayThis}
+                      title={
+                        boughtSameTurn
+                          ? `${meta.title} (Chờ lượt sau mới dùng được)`
+                          : `${meta.title} — Bấm để kích hoạt`
+                      }
+                      onClick={() => {
+                        playClickSound(soundEnabled);
+                        if (c.type === 'year_of_plenty' || c.type === 'monopoly') {
+                          setPendingDevCardId(c.id);
+                        } else {
+                          setMatch((prev) => actionPlayDevCard(prev, actingPlayerId, c.id));
+                        }
+                      }}
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-extrabold transition ${
+                        canPlayThis
+                          ? 'border-purple-400 bg-purple-500/25 text-purple-100 hover:bg-purple-500/45'
+                          : 'border-[#2A3F66] bg-[#0B1629] text-slate-400 opacity-60'
+                      }`}
+                    >
+                      {meta.badge} {meta.shortTitle}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      {/* ==================== MODAL HƯỚNG DẪN TRONG TRẬN ==================== */}
+      {showGuideModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="relative max-h-[88vh] w-full max-w-5xl overflow-y-auto rounded-3xl border border-[#2A3F66] bg-[#091326] shadow-2xl">
+            <button
+              onClick={() => setShowGuideModal(false)}
+              className="sticky top-3 right-3 z-10 float-right mr-3 mt-3 cursor-pointer rounded-xl bg-[#192945] p-2 text-slate-200 hover:bg-rose-500/30 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <BasicRulesView
+              rulesConfig={rulesConfig}
+              onBackToGame={() => setShowGuideModal(false)}
+            />
+          </div>
+        </div>
+      )}
 
       {/* ==================== SÂN KHẤU XÒE BỘ BÀI 3D KHI CƯỚP & KHI BỊ CƯỚP ==================== */}
       {currentStealVictim && (
@@ -1409,14 +1308,12 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
                 })}
             </div>
             <div className="mt-5 flex gap-2">
-              {onLeaveOnlineRoom && (
-                <button
-                  onClick={onLeaveOnlineRoom}
-                  className="flex flex-1 cursor-pointer items-center justify-center rounded-2xl border border-[#2A3F66] bg-[#14233C] py-3 text-sm font-black text-slate-200"
-                >
-                  Về Phòng
-                </button>
-              )}
+              <button
+                onClick={onExitMatch}
+                className="flex flex-1 cursor-pointer items-center justify-center rounded-2xl border border-[#2A3F66] bg-[#14233C] py-3 text-sm font-black text-slate-200"
+              >
+                {onlineRoomCode ? 'Về Phòng' : 'Thoát Trận'}
+              </button>
               <button
                 onClick={onStartNewMatch}
                 className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3 text-sm font-black text-slate-950"

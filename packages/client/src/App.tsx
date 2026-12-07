@@ -5,10 +5,10 @@ import {
   Dices,
   Home,
   Layers,
+  Lock,
   LogIn,
   LogOut,
   Map as MapIcon,
-  RefreshCw,
   Scale,
   Users,
   Volume2,
@@ -36,6 +36,7 @@ import { TerrainIllustration } from './components/common/TerrainArt';
 import { ZetHomeView } from './components/home/ZetHomeView';
 import { RoomManagerView } from './components/rooms/RoomManagerView';
 import { BasicMatchScreen, BasicRulesView } from './editions/basic';
+import { AppRoute, parseAppRoute, routeToPath } from './lib/router';
 import {
   DbMapRecord,
   DbRoomRecord,
@@ -45,15 +46,6 @@ import {
   UserProfile,
 } from './lib/supabase';
 import { playClickSound, playWoodPlaceSound } from './utils/soundFx';
-
-type ScreenMode =
-  | 'home'
-  | 'auth'
-  | 'rooms'
-  | 'game'
-  | 'rules'
-  | 'admin_maps'
-  | 'admin_rules';
 
 const BOT_NAMES = ['Minh Khôi', 'Hoàng Nam', 'Thảo Vy'];
 
@@ -84,19 +76,22 @@ function buildQuickSoloSeats(humanName: string, humanColor: PlayerColor): Player
 }
 
 export default function App() {
-  const [screen, setScreen] = useState<ScreenMode>('home');
+  const [route, setRoute] = useState<AppRoute>(() =>
+    parseAppRoute(window.location.pathname, window.location.search),
+  );
+  const [returnRouteAfterAuth, setReturnRouteAfterAuth] = useState<AppRoute | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [showModularKitModal, setShowModularKitModal] = useState(false);
 
-  // Auth & Profile
+  // Auth & Profile state
+  const [authReady, setAuthReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [pendingJoinCode, setPendingJoinCode] = useState<string | null>(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('room');
-    return code ? code.trim().toUpperCase() : null;
+    const initial = parseAppRoute(window.location.pathname, window.location.search);
+    return initial.page === 'rooms' && initial.roomCode ? initial.roomCode : null;
   });
 
-  // Dữ liệu Kho Map & Bộ Luật tải từ Supabase Database
+  // Supabase global data
   const fallbackMaps = useMemo(() => buildDefaultMapVaultPresets(), []);
   const [dbMaps, setDbMaps] = useState<DbMapRecord[]>([]);
   const [activeRules, setActiveRules] = useState<BasicRulesConfig>(DEFAULT_BASIC_RULES_CONFIG);
@@ -105,15 +100,49 @@ export default function App() {
     Array<DbRoomRecord & { playerCount: number }>
   >([]);
 
-  // Phòng Online hiện tại (nếu người chơi đang ở trong 1 phòng DB)
+  // Online Room & Match state
   const [activeRoom, setActiveRoom] = useState<DbRoomRecord | null>(null);
   const [isPlayingOnlineRoom, setIsPlayingOnlineRoom] = useState(false);
   const lastSyncedActionCounterRef = useRef<number>(0);
 
-  // Trạng thái bàn chơi hiện tại
   const [match, setMatchState] = useState<BasicMatchState>(() =>
     createBasicMatch(buildQuickSoloSeats('Bạn (Khách)', 'red')),
   );
+
+  // Điều hướng đường dẫn chuẩn (/, /huongdan, /catan/room/1012, /admin/map, /admin/luat...)
+  const navigate = useCallback((nextRoute: AppRoute, replace = false) => {
+    setRoute(nextRoute);
+    const nextPath = routeToPath(nextRoute);
+    if (window.location.pathname !== nextPath || window.location.search) {
+      if (replace) {
+        window.history.replaceState(null, '', nextPath);
+      } else {
+        window.history.pushState(null, '', nextPath);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const parsed = parseAppRoute(window.location.pathname, window.location.search);
+      setRoute(parsed);
+      if (parsed.page === 'rooms' && parsed.roomCode) {
+        setPendingJoinCode(parsed.roomCode);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Cập nhật URL /catan/room/<CODE> mỗi khi tạo hoặc vào phòng thành công
+  useEffect(() => {
+    if (activeRoom && (route.page === 'rooms' || route.page === 'game')) {
+      const expectedPath = `/catan/room/${activeRoom.room_code.toUpperCase()}`;
+      if (window.location.pathname !== expectedPath) {
+        window.history.replaceState(null, '', expectedPath);
+      }
+    }
+  }, [activeRoom, route.page]);
 
   const vaultMaps = useMemo<CustomMapPreset[]>(() => {
     if (dbMaps.length === 0) return fallbackMaps;
@@ -129,23 +158,22 @@ export default function App() {
     }));
   }, [dbMaps, fallbackMaps]);
 
-  // Tải Hồ sơ người dùng theo User ID
   const fetchUserProfile = useCallback(async (userId: string) => {
     const { data } = await supabase
       .from('profiles')
       .select('*')
       .eq('id', userId)
       .maybeSingle();
-    if (data) {
-      setProfile(data as UserProfile);
-    }
+    if (data) setProfile(data as UserProfile);
+    setAuthReady(true);
   }, []);
 
-  // Khởi tạo phiên Auth & lắng nghe thay đổi đăng nhập
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       if (data.session?.user) {
         fetchUserProfile(data.session.user.id);
+      } else {
+        setAuthReady(true);
       }
     });
 
@@ -154,18 +182,20 @@ export default function App() {
         fetchUserProfile(session.user.id);
       } else {
         setProfile(null);
+        setAuthReady(true);
       }
     });
 
-    return () => {
-      sub.subscription.unsubscribe();
-    };
+    return () => sub.subscription.unsubscribe();
   }, [fetchUserProfile]);
 
-  // Tải Kho Map, Bộ Luật & Danh sách Phòng từ Supabase Database
   const refreshGlobalDbData = useCallback(async () => {
     const [{ data: mapsRows }, { data: rulesRow }, { data: roomsRows }] = await Promise.all([
-      supabase.from('maps').select('*').order('is_official', { ascending: false }).order('created_at', { ascending: false }),
+      supabase
+        .from('maps')
+        .select('*')
+        .order('is_official', { ascending: false })
+        .order('created_at', { ascending: false }),
       supabase.from('game_rulesets').select('*').eq('edition', 'basic').maybeSingle(),
       supabase
         .from('rooms')
@@ -200,7 +230,6 @@ export default function App() {
 
   useEffect(() => {
     refreshGlobalDbData();
-
     const ch = supabase
       .channel('global_zetboard_updates')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'maps' }, () =>
@@ -216,26 +245,14 @@ export default function App() {
         refreshGlobalDbData(),
       )
       .subscribe();
-
     return () => {
       supabase.removeChannel(ch);
     };
   }, [refreshGlobalDbData]);
 
-  // Nếu có ?room=XXXX trên URL: chuyển sang đăng nhập (nếu chưa login) hoặc vào thẳng phòng!
-  useEffect(() => {
-    if (!pendingJoinCode) return;
-    if (profile) {
-      setScreen('rooms');
-    } else {
-      setScreen('auth');
-    }
-  }, [pendingJoinCode, profile]);
-
-  // Đồng bộ ván đấu Realtime khi đang đánh trong Phòng Online!
+  // Đồng bộ ván đấu Realtime khi đang đánh trong Phòng Online
   useEffect(() => {
     if (!isPlayingOnlineRoom || !activeRoom) return;
-
     const roomId = activeRoom.id;
     const channel = supabase
       .channel(`live_match_${roomId}`)
@@ -267,7 +284,6 @@ export default function App() {
     };
   }, [isPlayingOnlineRoom, activeRoom?.id]);
 
-  // Hàm bọc setMatch: tự động đẩy nước đi mới lên Supabase Database + Broadcast nếu đang ở Phòng Online!
   const handleSetMatch: React.Dispatch<React.SetStateAction<BasicMatchState>> = useCallback(
     (updater) => {
       setMatchState((prev) => {
@@ -294,11 +310,11 @@ export default function App() {
     [isPlayingOnlineRoom, activeRoom],
   );
 
-  // Chơi nhanh với Bot AI (Offline/Instant)
   const startSoloBotMatch = useCallback(
     (presetOverride?: CustomMapPreset) => {
       playWoodPlaceSound(soundEnabled);
       setIsPlayingOnlineRoom(false);
+      setActiveRoom(null);
       const pName = profile ? `${profile.display_name} (Bạn)` : 'Zet Đey (Bạn)';
       const pColor = profile?.avatar_color || 'red';
       const usePreset =
@@ -308,16 +324,14 @@ export default function App() {
       setMatchState(
         createBasicMatch(buildQuickSoloSeats(pName, pColor), usePreset, activeRules),
       );
-      setScreen('game');
+      navigate({ page: 'game' });
     },
-    [soundEnabled, profile, activeRules],
+    [soundEnabled, profile, activeRules, navigate],
   );
 
-  // Admin: Lưu Map lên bảng public.maps trên Supabase Database
   const handleAdminSaveMapToDb = useCallback(
     async (preset: CustomMapPreset) => {
       if (profile?.role !== 'admin') return;
-
       const existingRow = dbMaps.find(
         (r) => r.id === preset.id || r.slug === preset.id,
       );
@@ -351,13 +365,11 @@ export default function App() {
         });
         setSelectedMapId(slug);
       }
-
       await refreshGlobalDbData();
     },
     [profile, dbMaps, refreshGlobalDbData],
   );
 
-  // Admin: Xóa Map khỏi Database
   const handleAdminDeleteMapFromDb = useCallback(
     async (mapIdOrSlug: string) => {
       if (profile?.role !== 'admin') return;
@@ -374,208 +386,260 @@ export default function App() {
     setProfile(null);
     setActiveRoom(null);
     setIsPlayingOnlineRoom(false);
-    setScreen('home');
+    navigate({ page: 'home' });
+  };
+
+  const handleExitMatch = () => {
+    if (isPlayingOnlineRoom && activeRoom) {
+      setIsPlayingOnlineRoom(false);
+      navigate({ page: 'rooms', roomCode: activeRoom.room_code });
+    } else {
+      navigate({ page: 'home' });
+    }
+  };
+
+  const isImmersiveMatch = route.page === 'game';
+
+  const renderAdminGuardDenied = (requiredPath: string) => {
+    if (!authReady) {
+      return (
+        <main className="flex flex-1 items-center justify-center bg-[#06101E] text-xs font-bold text-slate-300">
+          Đang kiểm tra quyền truy cập...
+        </main>
+      );
+    }
+
+    if (!profile) {
+      return (
+        <AuthView
+          onSuccess={() => navigate(parseAppRoute(requiredPath, ''))}
+          onCancel={() => navigate({ page: 'home' })}
+        />
+      );
+    }
+
+    return (
+      <main className="flex flex-1 items-center justify-center bg-[#06101E] p-6">
+        <div className="max-w-md rounded-3xl border border-red-400/45 bg-[#0E1A2F] p-6 text-center shadow-2xl">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-500/20 text-red-400">
+            <Lock className="h-7 w-7" />
+          </div>
+          <h1 className="mt-3 text-lg font-black text-white">
+            403 — Không Có Quyền Truy Cập
+          </h1>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+            Đường dẫn <code className="rounded bg-slate-950 px-1.5 py-0.5 text-amber-300">{requiredPath}</code> chỉ dành riêng cho tài khoản phân quyền <strong>👑 ADMIN</strong>.
+          </p>
+          <button
+            onClick={() => navigate({ page: 'home' })}
+            className="mt-5 cursor-pointer rounded-2xl bg-amber-400 px-5 py-2.5 text-xs font-black text-slate-950 shadow hover:bg-amber-300"
+          >
+            Quay Về Trang Chủ →
+          </button>
+        </div>
+      </main>
+    );
   };
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#06101E] text-[#F8FAFC]">
-      {/* ==================== THANH HEADER CHÍNH CỦA ZETBOARDGAME ==================== */}
-      <header className="z-30 flex h-11.5 shrink-0 items-center justify-between border-b border-[#2A3F66]/80 bg-[#0B1629]/95 px-3.5 backdrop-blur">
-        {/* Logo thương hiệu ZetBoardgame */}
-        <button
-          onClick={() => {
-            playClickSound(soundEnabled);
-            setScreen('home');
-          }}
-          className="flex cursor-pointer items-center gap-2"
-        >
-          <div className="flex h-7.5 w-7.5 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow">
-            <Dices className="h-4.5 w-4.5 stroke-[2.5]" />
-          </div>
-          <span className="text-sm font-black tracking-tight text-white">ZetBoardgame</span>
-        </button>
-
-        {/* Thanh điều hướng trung tâm */}
-        <nav className="flex items-center gap-1 rounded-xl border border-[#2A3F66] bg-[#06101E] p-0.5">
+      {/* ==================== THANH HEADER WEB (TỰ ĐỘNG ẨN HOÀN TOÀN KHI ĐÃ VÀO TRẬN!) ==================== */}
+      {!isImmersiveMatch && (
+        <header className="z-30 flex h-11.5 shrink-0 items-center justify-between border-b border-[#2A3F66]/80 bg-[#0B1629]/95 px-3.5 backdrop-blur">
           <button
             onClick={() => {
               playClickSound(soundEnabled);
-              setScreen('home');
+              navigate({ page: 'home' });
             }}
-            className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-              screen === 'home'
-                ? 'bg-amber-400 text-slate-950 shadow'
-                : 'text-slate-300 hover:text-white'
-            }`}
+            className="flex cursor-pointer items-center gap-2"
           >
-            <Home className="h-3 w-3" /> Trang Chủ
-          </button>
-
-          <button
-            onClick={() => {
-              playClickSound(soundEnabled);
-              setScreen(profile ? 'rooms' : 'auth');
-            }}
-            className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-              screen === 'rooms'
-                ? 'bg-amber-400 text-slate-950 shadow'
-                : 'text-sky-300 hover:bg-sky-500/15'
-            }`}
-          >
-            <Users className="h-3 w-3" />
-            Phòng Online {activeRoom ? `(#${activeRoom.room_code})` : ''}
-          </button>
-
-          <button
-            onClick={() => {
-              playClickSound(soundEnabled);
-              setScreen('game');
-            }}
-            className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-              screen === 'game'
-                ? 'bg-amber-400 text-slate-950 shadow'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            Bàn Chơi 3D
-          </button>
-
-          <button
-            onClick={() => {
-              playClickSound(soundEnabled);
-              setScreen('rules');
-            }}
-            className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-              screen === 'rules'
-                ? 'bg-amber-400 text-slate-950 shadow'
-                : 'text-emerald-300 hover:bg-emerald-500/15'
-            }`}
-          >
-            <BookOpen className="h-3 w-3" /> Luật
-          </button>
-
-          {/* CHỈ HIỂN THỊ KHI TÀI KHOẢN CÓ QUYỀN ADMIN! */}
-          {profile?.role === 'admin' && (
-            <>
-              <button
-                onClick={() => {
-                  playClickSound(soundEnabled);
-                  setScreen('admin_maps');
-                }}
-                className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                  screen === 'admin_maps'
-                    ? 'bg-amber-400 text-slate-950 shadow'
-                    : 'text-amber-300 hover:bg-amber-500/15'
-                }`}
-              >
-                <MapIcon className="h-3 w-3" /> Admin Map
-              </button>
-              <button
-                onClick={() => {
-                  playClickSound(soundEnabled);
-                  setScreen('admin_rules');
-                }}
-                className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                  screen === 'admin_rules'
-                    ? 'bg-amber-400 text-slate-950 shadow'
-                    : 'text-purple-300 hover:bg-purple-500/15'
-                }`}
-              >
-                <Scale className="h-3 w-3" /> Admin Luật
-              </button>
-            </>
-          )}
-
-          <button
-            onClick={() => {
-              playClickSound(soundEnabled);
-              setShowModularKitModal(true);
-            }}
-            className="hidden cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-300 hover:text-white xl:flex"
-          >
-            <Layers className="h-3 w-3" /> Đồ Họa 3D
-          </button>
-        </nav>
-
-        {/* Góc phải: Âm thanh + Tài khoản Đăng nhập */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setSoundEnabled((s) => !s)}
-            className="flex h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-lg border border-[#2A3F66] bg-[#14233C] text-slate-200 hover:border-amber-400"
-          >
-            {soundEnabled ? (
-              <Volume2 className="h-3.5 w-3.5 text-amber-400" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5 text-slate-500" />
-            )}
-          </button>
-
-          {screen === 'game' && !isPlayingOnlineRoom && (
-            <button
-              onClick={() => startSoloBotMatch()}
-              className="hidden cursor-pointer items-center gap-1 rounded-lg border border-[#2A3F66] bg-[#14233C] px-2.5 py-1 text-[11px] font-extrabold text-amber-300 hover:border-amber-400 sm:flex"
-            >
-              <RefreshCw className="h-3 w-3" /> Ván Mới
-            </button>
-          )}
-
-          {profile ? (
-            <div className="flex items-center gap-1.5 rounded-xl border border-[#2A3F66] bg-[#111E35] px-2.5 py-1">
-              {profile.role === 'admin' && (
-                <span className="flex items-center gap-0.5 rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-slate-950 uppercase">
-                  <Crown className="h-2.5 w-2.5" /> Admin
-                </span>
-              )}
-              <span className="max-w-28 truncate text-[11px] font-extrabold text-white">
-                {profile.display_name}
-              </span>
-              <button
-                title="Đăng xuất"
-                onClick={handleSignOut}
-                className="cursor-pointer rounded p-0.5 text-slate-400 hover:text-red-400"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-              </button>
+            <div className="flex h-7.5 w-7.5 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow">
+              <Dices className="h-4.5 w-4.5 stroke-[2.5]" />
             </div>
-          ) : (
-            <button
-              onClick={() => setScreen('auth')}
-              className="flex cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 text-[11px] font-black text-slate-950 shadow hover:bg-amber-300"
-            >
-              <LogIn className="h-3 w-3" /> Đăng Nhập
-            </button>
-          )}
-        </div>
-      </header>
+            <span className="text-sm font-black tracking-tight text-white">ZetBoardgame</span>
+          </button>
 
-      {/* ==================== HIỂN THỊ MÀN HÌNH TƯƠNG ỨNG ==================== */}
-      {screen === 'home' && (
+          <nav className="flex items-center gap-1 rounded-xl border border-[#2A3F66] bg-[#06101E] p-0.5">
+            <button
+              onClick={() => {
+                playClickSound(soundEnabled);
+                navigate({ page: 'home' });
+              }}
+              className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                route.page === 'home'
+                  ? 'bg-amber-400 text-slate-950 shadow'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Home className="h-3 w-3" /> Trang Chủ
+            </button>
+
+            <button
+              onClick={() => {
+                playClickSound(soundEnabled);
+                if (profile) {
+                  navigate({ page: 'rooms', roomCode: activeRoom?.room_code });
+                } else {
+                  setReturnRouteAfterAuth({ page: 'rooms' });
+                  navigate({ page: 'auth' });
+                }
+              }}
+              className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                route.page === 'rooms'
+                  ? 'bg-amber-400 text-slate-950 shadow'
+                  : 'text-sky-300 hover:bg-sky-500/15'
+              }`}
+            >
+              <Users className="h-3 w-3" />
+              Phòng Online {activeRoom ? `(#${activeRoom.room_code})` : ''}
+            </button>
+
+            <button
+              onClick={() => {
+                playClickSound(soundEnabled);
+                navigate({ page: 'rules' });
+              }}
+              className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                route.page === 'rules'
+                  ? 'bg-amber-400 text-slate-950 shadow'
+                  : 'text-emerald-300 hover:bg-emerald-500/15'
+              }`}
+            >
+              <BookOpen className="h-3 w-3" /> Hướng Dẫn
+            </button>
+
+            {profile?.role === 'admin' && (
+              <>
+                <button
+                  onClick={() => {
+                    playClickSound(soundEnabled);
+                    navigate({ page: 'admin_maps' });
+                  }}
+                  className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    route.page === 'admin_maps'
+                      ? 'bg-amber-400 text-slate-950 shadow'
+                      : 'text-amber-300 hover:bg-amber-500/15'
+                  }`}
+                >
+                  <MapIcon className="h-3 w-3" /> Admin Map
+                </button>
+                <button
+                  onClick={() => {
+                    playClickSound(soundEnabled);
+                    navigate({ page: 'admin_rules' });
+                  }}
+                  className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    route.page === 'admin_rules'
+                      ? 'bg-amber-400 text-slate-950 shadow'
+                      : 'text-purple-300 hover:bg-purple-500/15'
+                  }`}
+                >
+                  <Scale className="h-3 w-3" /> Admin Luật
+                </button>
+              </>
+            )}
+
+            <button
+              onClick={() => {
+                playClickSound(soundEnabled);
+                setShowModularKitModal(true);
+              }}
+              className="hidden cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-300 hover:text-white xl:flex"
+            >
+              <Layers className="h-3 w-3" /> Đồ Họa 3D
+            </button>
+          </nav>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setSoundEnabled((s) => !s)}
+              className="flex h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-lg border border-[#2A3F66] bg-[#14233C] text-slate-200 hover:border-amber-400"
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5 text-amber-400" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 text-slate-500" />
+              )}
+            </button>
+
+            {profile ? (
+              <div className="flex items-center gap-1.5 rounded-xl border border-[#2A3F66] bg-[#111E35] px-2.5 py-1">
+                {profile.role === 'admin' && (
+                  <span className="flex items-center gap-0.5 rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-slate-950 uppercase">
+                    <Crown className="h-2.5 w-2.5" /> Admin
+                  </span>
+                )}
+                <span className="max-w-28 truncate text-[11px] font-extrabold text-white">
+                  {profile.display_name}
+                </span>
+                <button
+                  title="Đăng xuất"
+                  onClick={handleSignOut}
+                  className="cursor-pointer rounded p-0.5 text-slate-400 hover:text-red-400"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => {
+                  setReturnRouteAfterAuth(null);
+                  navigate({ page: 'auth' });
+                }}
+                className="flex cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 text-[11px] font-black text-slate-950 shadow hover:bg-amber-300"
+              >
+                <LogIn className="h-3 w-3" /> Đăng Nhập
+              </button>
+            )}
+          </div>
+        </header>
+      )}
+
+      {/* ==================== HIỂN THỊ TRANG THEO ĐƯỜNG DẪN URL ==================== */}
+      {route.page === 'home' && (
         <ZetHomeView
           profile={profile}
           vaultMaps={vaultMaps}
           openRooms={homeOpenRooms}
-          onOpenAuth={() => setScreen('auth')}
-          onOpenCreateRoom={() => setScreen(profile ? 'rooms' : 'auth')}
+          onOpenAuth={() => {
+            setReturnRouteAfterAuth(null);
+            navigate({ page: 'auth' });
+          }}
+          onOpenCreateRoom={() => {
+            if (profile) {
+              navigate({ page: 'rooms' });
+            } else {
+              setReturnRouteAfterAuth({ page: 'rooms' });
+              navigate({ page: 'auth' });
+            }
+          }}
           onJoinRoomByCode={(code) => {
             setPendingJoinCode(code);
-            setScreen(profile ? 'rooms' : 'auth');
+            if (profile) {
+              navigate({ page: 'rooms', roomCode: code });
+            } else {
+              setReturnRouteAfterAuth({ page: 'rooms', roomCode: code });
+              navigate({ page: 'auth' });
+            }
           }}
           onQuickPlaySoloBot={() => startSoloBotMatch()}
-          onOpenAdminMaps={() => setScreen('admin_maps')}
-          onOpenAdminRules={() => setScreen('admin_rules')}
+          onOpenAdminMaps={() => navigate({ page: 'admin_maps' })}
+          onOpenAdminRules={() => navigate({ page: 'admin_rules' })}
         />
       )}
 
-      {screen === 'auth' && (
+      {route.page === 'auth' && (
         <AuthView
           onSuccess={() => {
-            setScreen(pendingJoinCode ? 'rooms' : 'home');
+            const target = returnRouteAfterAuth ?? (pendingJoinCode ? { page: 'rooms' as const, roomCode: pendingJoinCode } : { page: 'home' as const });
+            setReturnRouteAfterAuth(null);
+            navigate(target);
           }}
-          onCancel={() => setScreen('home')}
+          onCancel={() => navigate({ page: 'home' })}
         />
       )}
 
-      {screen === 'rooms' &&
+      {route.page === 'rooms' &&
         (profile ? (
           <RoomManagerView
             profile={profile}
@@ -583,22 +647,29 @@ export default function App() {
             activeRules={activeRules}
             activeRoom={activeRoom}
             setActiveRoom={setActiveRoom}
-            initialJoinCode={pendingJoinCode}
+            initialJoinCode={pendingJoinCode || route.roomCode || null}
             onClearInitialJoinCode={() => setPendingJoinCode(null)}
             onMatchStarted={(room, matchState) => {
               setActiveRoom(room);
               lastSyncedActionCounterRef.current = matchState.actionCounter;
               setMatchState(matchState);
               setIsPlayingOnlineRoom(true);
-              setScreen('game');
+              navigate({ page: 'game', roomCode: room.room_code });
             }}
-            onBackHome={() => setScreen('home')}
+            onBackHome={() => navigate({ page: 'home' })}
+          />
+        ) : authReady ? (
+          <AuthView
+            onSuccess={() => navigate(route)}
+            onCancel={() => navigate({ page: 'home' })}
           />
         ) : (
-          <AuthView onSuccess={() => setScreen('rooms')} onCancel={() => setScreen('home')} />
+          <main className="flex flex-1 items-center justify-center text-xs font-bold text-slate-300">
+            Đang tải phòng...
+          </main>
         ))}
 
-      {screen === 'admin_maps' &&
+      {route.page === 'admin_maps' &&
         (profile?.role === 'admin' ? (
           <MapVaultStudioView
             vaultMaps={vaultMaps}
@@ -608,56 +679,41 @@ export default function App() {
             onPlayMapNow={(preset) => startSoloBotMatch(preset)}
           />
         ) : (
-          <ZetHomeView
-            profile={profile}
-            vaultMaps={vaultMaps}
-            openRooms={homeOpenRooms}
-            onOpenAuth={() => setScreen('auth')}
-            onOpenCreateRoom={() => setScreen(profile ? 'rooms' : 'auth')}
-            onJoinRoomByCode={(code) => {
-              setPendingJoinCode(code);
-              setScreen(profile ? 'rooms' : 'auth');
-            }}
-            onQuickPlaySoloBot={() => startSoloBotMatch()}
-            onOpenAdminMaps={() => setScreen('admin_maps')}
-            onOpenAdminRules={() => setScreen('admin_rules')}
-          />
+          renderAdminGuardDenied('/admin/map')
         ))}
 
-      {screen === 'admin_rules' && profile?.role === 'admin' && (
-        <AdminRulesStudioView
-          currentRules={activeRules}
-          adminProfile={profile}
-          onRulesSaved={(updated) => setActiveRules(updated)}
-        />
-      )}
+      {route.page === 'admin_rules' &&
+        (profile?.role === 'admin' ? (
+          <AdminRulesStudioView
+            currentRules={activeRules}
+            adminProfile={profile}
+            onRulesSaved={(updated) => setActiveRules(updated)}
+          />
+        ) : (
+          renderAdminGuardDenied('/admin/luat')
+        ))}
 
-      {screen === 'rules' && (
+      {route.page === 'rules' && (
         <BasicRulesView
           rulesConfig={activeRules}
-          onBackToGame={() => setScreen('game')}
+          onBackToGame={() => navigate({ page: 'home' })}
         />
       )}
 
-      {screen === 'game' && (
+      {route.page === 'game' && (
         <BasicMatchScreen
           match={match}
           setMatch={handleSetMatch}
           playMode="vs_bot"
           soundEnabled={soundEnabled}
+          onToggleSound={() => setSoundEnabled((s) => !s)}
+          rulesConfig={activeRules}
           onlineRoomCode={isPlayingOnlineRoom ? activeRoom?.room_code : null}
-          onlineMyPlayerId={isPlayingOnlineRoom ? profile?.id ?? null : null}
+          onlineMyPlayerId={isPlayingOnlineRoom ? (profile?.id ?? null) : null}
           isOnlineRoomHost={
             isPlayingOnlineRoom ? activeRoom?.host_id === profile?.id : true
           }
-          onLeaveOnlineRoom={
-            isPlayingOnlineRoom
-              ? () => {
-                  setIsPlayingOnlineRoom(false);
-                  setScreen('rooms');
-                }
-              : undefined
-          }
+          onExitMatch={handleExitMatch}
           onStartNewMatch={() => startSoloBotMatch()}
         />
       )}

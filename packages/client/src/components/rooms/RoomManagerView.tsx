@@ -536,7 +536,7 @@ export const RoomManagerView: React.FC<RoomManagerViewProps> = ({
 
   const copyInviteLink = () => {
     if (!activeRoom) return;
-    const url = `${window.location.origin}?room=${activeRoom.room_code}`;
+    const url = `${window.location.origin}/catan/room/${activeRoom.room_code}`;
     navigator.clipboard.writeText(url);
     setCopiedType('link');
     setTimeout(() => setCopiedType(null), 2000);

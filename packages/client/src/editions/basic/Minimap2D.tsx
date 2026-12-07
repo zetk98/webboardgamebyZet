@@ -73,12 +73,12 @@ export const Minimap2D: React.FC<Minimap2DProps> = ({
 
   if (!visible) {
     return (
-      <div className="absolute right-3 bottom-39 z-20">
+      <div className="absolute right-3 bottom-3 z-20">
         <button
           onClick={() => setVisible(true)}
-          className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#2A3F66] bg-slate-950/88 px-3 py-1.5 text-[11px] font-black text-sky-300 shadow-xl backdrop-blur hover:border-amber-400"
+          className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#2A3F66] bg-slate-950/88 px-3 py-2 text-[11px] font-black text-sky-300 shadow-xl backdrop-blur hover:border-amber-400"
         >
-          <MapIcon className="h-3.5 w-3.5" /> Hiện Minimap
+          <MapIcon className="h-3.5 w-3.5" /> Minimap
         </button>
       </div>
     );
@@ -89,7 +89,7 @@ export const Minimap2D: React.FC<Minimap2DProps> = ({
   return (
     <div
       style={{ width: `${sizeCfg.px}px` }}
-      className="absolute right-3 bottom-39 z-20 overflow-hidden rounded-2xl border border-[#2A3F66]/90 bg-slate-950/88 shadow-2xl backdrop-blur-md transition-all duration-200"
+      className="absolute right-3 bottom-3 z-20 overflow-hidden rounded-2xl border border-[#2A3F66]/90 bg-slate-950/88 shadow-2xl backdrop-blur-md transition-all duration-200"
     >
       {/* Thanh tiêu đề nhỏ gọn: Chỉnh kích thước & Ẩn */}
       <div className="flex items-center justify-between border-b border-[#2A3F66]/70 px-2.5 py-1">
