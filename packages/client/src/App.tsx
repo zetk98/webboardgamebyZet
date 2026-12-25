@@ -9,6 +9,7 @@ import {
   LogIn,
   LogOut,
   Map as MapIcon,
+  Menu,
   Scale,
   Users,
   Volume2,
@@ -82,6 +83,7 @@ export default function App() {
   const [returnRouteAfterAuth, setReturnRouteAfterAuth] = useState<AppRoute | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [showModularKitModal, setShowModularKitModal] = useState(false);
+  const [toolMenuOpen, setToolMenuOpen] = useState(false);
 
   // Auth & Profile state
   const [authReady, setAuthReady] = useState(false);
@@ -442,156 +444,261 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#06101E] text-[#F8FAFC]">
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none bg-[#06101E] text-[#F8FAFC]">
       {/* ==================== THANH HEADER WEB (TỰ ĐỘNG ẨN HOÀN TOÀN KHI ĐÃ VÀO TRẬN!) ==================== */}
       {!isImmersiveMatch && (
-        <header className="z-30 flex h-11.5 shrink-0 items-center justify-between border-b border-[#2A3F66]/80 bg-[#0B1629]/95 px-3.5 backdrop-blur">
-          <button
-            onClick={() => {
-              playClickSound(soundEnabled);
-              navigate({ page: 'home' });
-            }}
-            className="flex cursor-pointer items-center gap-2"
-          >
-            <div className="flex h-7.5 w-7.5 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow">
-              <Dices className="h-4.5 w-4.5 stroke-[2.5]" />
-            </div>
-            <span className="text-sm font-black tracking-tight text-white">ZetBoardgame</span>
-          </button>
-
-          <nav className="flex items-center gap-1 rounded-xl border border-[#2A3F66] bg-[#06101E] p-0.5">
+        <header
+          style={{
+            paddingTop: 'var(--safe-top)',
+            paddingLeft: 'max(0.75rem, var(--safe-left))',
+            paddingRight: 'max(0.75rem, var(--safe-right))',
+          }}
+          className="relative z-30 flex min-h-11.5 shrink-0 items-center justify-between border-b border-[#2A3F66]/80 bg-[#0B1629]/95 py-1.5 backdrop-blur"
+        >
+          <div className="flex min-w-0 items-center gap-2">
             <button
               onClick={() => {
                 playClickSound(soundEnabled);
+                setToolMenuOpen(false);
                 navigate({ page: 'home' });
               }}
-              className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                route.page === 'home'
-                  ? 'bg-amber-400 text-slate-950 shadow'
-                  : 'text-slate-300 hover:text-white'
-              }`}
+              className="flex cursor-pointer items-center gap-2"
             >
-              <Home className="h-3 w-3" /> Trang Chủ
+              <div className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow">
+                <Dices className="h-4.5 w-4.5 stroke-[2.5]" />
+              </div>
+              <span className="truncate text-sm font-black tracking-tight text-white">
+                ZetBoard
+              </span>
             </button>
 
-            <button
-              onClick={() => {
-                playClickSound(soundEnabled);
-                if (profile) {
-                  navigate({ page: 'rooms', roomCode: activeRoom?.room_code });
-                } else {
-                  setReturnRouteAfterAuth({ page: 'rooms' });
-                  navigate({ page: 'auth' });
-                }
-              }}
-              className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                route.page === 'rooms'
-                  ? 'bg-amber-400 text-slate-950 shadow'
-                  : 'text-sky-300 hover:bg-sky-500/15'
-              }`}
-            >
-              <Users className="h-3 w-3" />
-              Phòng Online {activeRoom ? `(#${activeRoom.room_code})` : ''}
-            </button>
+            <span className="hidden rounded-lg border border-[#2A3F66] bg-[#06101E] px-2 py-0.5 text-[10px] font-extrabold text-amber-300 sm:inline-block">
+              {route.page === 'home'
+                ? 'Trang Chủ'
+                : route.page === 'rooms'
+                  ? `Phòng Online${activeRoom ? ` #${activeRoom.room_code}` : ''}`
+                  : route.page === 'rules'
+                    ? 'Hướng Dẫn'
+                    : route.page === 'admin_maps'
+                      ? 'Admin Map'
+                      : route.page === 'admin_rules'
+                        ? 'Admin Luật'
+                        : 'Tài Khoản'}
+            </span>
+          </div>
 
-            <button
-              onClick={() => {
-                playClickSound(soundEnabled);
-                navigate({ page: 'rules' });
-              }}
-              className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                route.page === 'rules'
-                  ? 'bg-amber-400 text-slate-950 shadow'
-                  : 'text-emerald-300 hover:bg-emerald-500/15'
-              }`}
-            >
-              <BookOpen className="h-3 w-3" /> Hướng Dẫn
-            </button>
-
-            {profile?.role === 'admin' && (
-              <>
-                <button
-                  onClick={() => {
-                    playClickSound(soundEnabled);
-                    navigate({ page: 'admin_maps' });
-                  }}
-                  className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                    route.page === 'admin_maps'
-                      ? 'bg-amber-400 text-slate-950 shadow'
-                      : 'text-amber-300 hover:bg-amber-500/15'
-                  }`}
-                >
-                  <MapIcon className="h-3 w-3" /> Admin Map
-                </button>
-                <button
-                  onClick={() => {
-                    playClickSound(soundEnabled);
-                    navigate({ page: 'admin_rules' });
-                  }}
-                  className={`flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                    route.page === 'admin_rules'
-                      ? 'bg-amber-400 text-slate-950 shadow'
-                      : 'text-purple-300 hover:bg-purple-500/15'
-                  }`}
-                >
-                  <Scale className="h-3 w-3" /> Admin Luật
-                </button>
-              </>
-            )}
-
-            <button
-              onClick={() => {
-                playClickSound(soundEnabled);
-                setShowModularKitModal(true);
-              }}
-              className="hidden cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-300 hover:text-white xl:flex"
-            >
-              <Layers className="h-3 w-3" /> Đồ Họa 3D
-            </button>
-          </nav>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setSoundEnabled((s) => !s)}
-              className="flex h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-lg border border-[#2A3F66] bg-[#14233C] text-slate-200 hover:border-amber-400"
-            >
-              {soundEnabled ? (
-                <Volume2 className="h-3.5 w-3.5 text-amber-400" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5 text-slate-500" />
-              )}
-            </button>
-
+          <div className="flex items-center gap-1.5 sm:gap-2">
             {profile ? (
-              <div className="flex items-center gap-1.5 rounded-xl border border-[#2A3F66] bg-[#111E35] px-2.5 py-1">
+              <div className="flex items-center gap-1.5 rounded-xl border border-[#2A3F66] bg-[#111E35] px-2 py-1">
                 {profile.role === 'admin' && (
                   <span className="flex items-center gap-0.5 rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-slate-950 uppercase">
                     <Crown className="h-2.5 w-2.5" /> Admin
                   </span>
                 )}
-                <span className="max-w-28 truncate text-[11px] font-extrabold text-white">
+                <span className="max-w-20 truncate text-[11px] font-extrabold text-white sm:max-w-28">
                   {profile.display_name}
                 </span>
-                <button
-                  title="Đăng xuất"
-                  onClick={handleSignOut}
-                  className="cursor-pointer rounded p-0.5 text-slate-400 hover:text-red-400"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
               </div>
             ) : (
               <button
                 onClick={() => {
                   setReturnRouteAfterAuth(null);
+                  setToolMenuOpen(false);
                   navigate({ page: 'auth' });
                 }}
-                className="flex cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 text-[11px] font-black text-slate-950 shadow hover:bg-amber-300"
+                className="flex cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-2.5 py-1.5 text-[11px] font-black text-slate-950 shadow hover:bg-amber-300"
               >
                 <LogIn className="h-3 w-3" /> Đăng Nhập
               </button>
             )}
+
+            <button
+              onClick={() => {
+                playClickSound(soundEnabled);
+                setToolMenuOpen((o) => !o);
+              }}
+              aria-expanded={toolMenuOpen}
+              className={`flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-black transition ${
+                toolMenuOpen
+                  ? 'border-amber-300 bg-amber-400 text-slate-950 shadow'
+                  : 'border-[#2A3F66] bg-[#14233D] text-slate-100 hover:border-amber-400'
+              }`}
+            >
+              {toolMenuOpen ? <X className="h-3.5 w-3.5" /> : <Menu className="h-3.5 w-3.5" />}
+              <span>Menu</span>
+            </button>
           </div>
+
+          {/* Menu Công Cụ thống nhất cho mọi trang & tiện ích */}
+          {toolMenuOpen && (
+            <>
+              <div
+                onClick={() => setToolMenuOpen(false)}
+                className="fixed inset-0 z-30 bg-black/45 backdrop-blur-[1px]"
+              />
+              <div
+                style={{
+                  top: 'calc(var(--safe-top) + 48px)',
+                  right: 'max(0.75rem, var(--safe-right))',
+                }}
+                className="fixed z-40 w-64 rounded-2xl border border-[#2A3F66] bg-[#0B1629]/96 p-2.5 shadow-2xl backdrop-blur-md"
+              >
+                <div className="px-2 pb-1 text-[9.5px] font-black tracking-wider text-slate-400 uppercase">
+                  Điều Hướng Trang
+                </div>
+                <div className="space-y-1">
+                  <button
+                    onClick={() => {
+                      playClickSound(soundEnabled);
+                      setToolMenuOpen(false);
+                      navigate({ page: 'home' });
+                    }}
+                    className={`flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-extrabold transition ${
+                      route.page === 'home'
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'text-slate-200 hover:bg-[#14233D]'
+                    }`}
+                  >
+                    <Home className="h-3.5 w-3.5" /> Trang Chủ
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      playClickSound(soundEnabled);
+                      setToolMenuOpen(false);
+                      if (profile) {
+                        navigate({ page: 'rooms', roomCode: activeRoom?.room_code });
+                      } else {
+                        setReturnRouteAfterAuth({ page: 'rooms' });
+                        navigate({ page: 'auth' });
+                      }
+                    }}
+                    className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs font-extrabold transition ${
+                      route.page === 'rooms'
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'text-sky-300 hover:bg-[#14233D]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Users className="h-3.5 w-3.5" /> Phòng Online
+                    </span>
+                    {activeRoom && (
+                      <span className="rounded bg-slate-950/70 px-1.5 py-0.5 text-[9.5px] text-amber-300">
+                        #{activeRoom.room_code}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      playClickSound(soundEnabled);
+                      setToolMenuOpen(false);
+                      navigate({ page: 'rules' });
+                    }}
+                    className={`flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-extrabold transition ${
+                      route.page === 'rules'
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'text-emerald-300 hover:bg-[#14233D]'
+                    }`}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" /> Hướng Dẫn &amp; Luật
+                  </button>
+
+                  {profile?.role === 'admin' && (
+                    <>
+                      <button
+                        onClick={() => {
+                          playClickSound(soundEnabled);
+                          setToolMenuOpen(false);
+                          navigate({ page: 'admin_maps' });
+                        }}
+                        className={`flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-extrabold transition ${
+                          route.page === 'admin_maps'
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'text-amber-300 hover:bg-[#14233D]'
+                        }`}
+                      >
+                        <MapIcon className="h-3.5 w-3.5" /> Admin Map
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          playClickSound(soundEnabled);
+                          setToolMenuOpen(false);
+                          navigate({ page: 'admin_rules' });
+                        }}
+                        className={`flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-extrabold transition ${
+                          route.page === 'admin_rules'
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'text-purple-300 hover:bg-[#14233D]'
+                        }`}
+                      >
+                        <Scale className="h-3.5 w-3.5" /> Admin Luật
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                <div className="my-2 border-t border-[#2A3F66]" />
+
+                <div className="px-2 pb-1 text-[9.5px] font-black tracking-wider text-slate-400 uppercase">
+                  Công Cụ &amp; Tài Khoản
+                </div>
+                <div className="space-y-1">
+                  <button
+                    onClick={() => {
+                      playClickSound(soundEnabled);
+                      setToolMenuOpen(false);
+                      setShowModularKitModal(true);
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-extrabold text-slate-200 hover:bg-[#14233D]"
+                  >
+                    <Layers className="h-3.5 w-3.5 text-sky-300" /> Bộ Đồ Họa 3D
+                  </button>
+
+                  <button
+                    onClick={() => setSoundEnabled((s) => !s)}
+                    className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs font-extrabold text-slate-200 hover:bg-[#14233D]"
+                  >
+                    <span className="flex items-center gap-2">
+                      {soundEnabled ? (
+                        <Volume2 className="h-3.5 w-3.5 text-emerald-300" />
+                      ) : (
+                        <VolumeX className="h-3.5 w-3.5 text-slate-400" />
+                      )}
+                      Âm Thanh
+                    </span>
+                    <span className="text-[10px] font-black text-amber-300">
+                      {soundEnabled ? 'Đang Bật' : 'Đang Tắt'}
+                    </span>
+                  </button>
+
+                  {profile ? (
+                    <button
+                      onClick={() => {
+                        setToolMenuOpen(false);
+                        handleSignOut();
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-extrabold text-rose-300 hover:bg-rose-500/15"
+                    >
+                      <LogOut className="h-3.5 w-3.5" /> Đăng Xuất ({profile.display_name})
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        setToolMenuOpen(false);
+                        setReturnRouteAfterAuth(null);
+                        navigate({ page: 'auth' });
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-xl bg-amber-400/15 px-2.5 py-2 text-xs font-extrabold text-amber-300 hover:bg-amber-400/25"
+                    >
+                      <LogIn className="h-3.5 w-3.5" /> Đăng Nhập / Đăng Ký
+                    </button>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
         </header>
       )}
 

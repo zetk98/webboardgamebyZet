@@ -76,6 +76,33 @@ export interface CustomHarborPlacement {
   type: HarborType;
 }
 
+export type MapGameModeId =
+  | 'basic_2_4'
+  | 'basic_5_6'
+  | 'seafarers_2_4'
+  | 'seafarers_5_6'
+  | 'cities_knights_2_4'
+  | 'cities_knights_5_6'
+  | 'traders_barbarians_2_4'
+  | 'explorers_pirates_2_4';
+
+export const MAP_GAME_MODES: Array<{
+  id: MapGameModeId;
+  label: string;
+  shortLabel: string;
+  playerRange: string;
+  accentHex: string;
+}> = [
+  { id: 'basic_2_4', label: 'Basic 2–4', shortLabel: 'Basic 2-4', playerRange: '2-4 người', accentHex: '#F59E0B' },
+  { id: 'basic_5_6', label: 'Basic 5–6', shortLabel: 'Basic 5-6', playerRange: '5-6 người', accentHex: '#FB923C' },
+  { id: 'seafarers_2_4', label: 'Seafarers 2–4', shortLabel: 'Seafarers 2-4', playerRange: '2-4 người', accentHex: '#38BDF8' },
+  { id: 'seafarers_5_6', label: 'Seafarers 5–6', shortLabel: 'Seafarers 5-6', playerRange: '5-6 người', accentHex: '#0EA5E9' },
+  { id: 'cities_knights_2_4', label: 'Cities & Knights 2–4', shortLabel: 'C&K 2-4', playerRange: '2-4 người', accentHex: '#A855F7' },
+  { id: 'cities_knights_5_6', label: 'Cities & Knights 5–6', shortLabel: 'C&K 5-6', playerRange: '5-6 người', accentHex: '#C084FC' },
+  { id: 'traders_barbarians_2_4', label: 'Traders & Barbarians', shortLabel: 'T&B 2-4', playerRange: '2-4 người', accentHex: '#10B981' },
+  { id: 'explorers_pirates_2_4', label: 'Explorers & Pirates', shortLabel: 'E&P 2-4', playerRange: '2-4 người', accentHex: '#F472B6' },
+];
+
 export interface CustomMapPreset {
   id: string;
   name: string;
@@ -83,6 +110,7 @@ export interface CustomMapPreset {
   author: string;
   updatedAt: string;
   isBuiltIn?: boolean;
+  gameModes?: MapGameModeId[]; // Các chế độ/bản mở rộng dùng được bản đồ này (VD: basic_2_4, seafarers_5_6...)
   edgeLengthA: number; // Độ dài cạnh chính (2..5)
   edgeLengthB: number; // Độ dài cạnh mở rộng / kéo dài (2..5)
   victoryPointsToWin: number;

@@ -19,6 +19,8 @@ import {
   BasicRulesConfig,
   createBasicMatch,
   CustomMapPreset,
+  MAP_GAME_MODES,
+  MapGameModeId,
   PLAYER_COLOR_HEX,
   PlayerColor,
   PlayerSeatSetup,
@@ -61,6 +63,7 @@ export const RoomManagerView: React.FC<RoomManagerViewProps> = ({
   const [roomName, setRoomName] = useState(`Phòng của ${profile.display_name}`);
   const [maxPlayers, setMaxPlayers] = useState<2 | 3 | 4>(4);
   const [selectedMapId, setSelectedMapId] = useState<string>(vaultMaps[0]?.id ?? 'preset_basic_3x3');
+  const [mapModeFilter, setMapModeFilter] = useState<MapGameModeId | 'all'>('all');
   const [isPrivate, setIsPrivate] = useState(false);
   const [hostColor, setHostColor] = useState<PlayerColor>(profile.avatar_color || 'red');
 
@@ -843,31 +846,83 @@ export const RoomManagerView: React.FC<RoomManagerViewProps> = ({
         </div>
 
         <div>
-          <label className="text-xs font-extrabold text-slate-300">
-            Chọn Bản Đồ ({vaultMaps.length} map trên Database)
-          </label>
-          <div className="mt-1.5 grid max-h-36 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
-            {vaultMaps.map((m) => {
-              const active = m.id === selectedMapId;
-              const landCnt = m.slots.filter((s) => s.terrain !== 'sea').length;
-              return (
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <label className="text-xs font-extrabold text-slate-300">
+              Chọn Bản Đồ ({vaultMaps.length} map)
+            </label>
+            <div className="flex flex-wrap gap-1">
+              <button
+                type="button"
+                onClick={() => setMapModeFilter('all')}
+                className={`cursor-pointer rounded px-1.5 py-0.5 text-[9.5px] font-black ${
+                  mapModeFilter === 'all'
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'bg-[#07111F] text-slate-300'
+                }`}
+              >
+                Tất cả
+              </button>
+              {MAP_GAME_MODES.slice(0, 4).map((gm) => (
                 <button
-                  key={m.id}
+                  key={gm.id}
                   type="button"
-                  onClick={() => setSelectedMapId(m.id)}
-                  className={`cursor-pointer rounded-xl border p-2.5 text-left transition ${
-                    active
-                      ? 'border-amber-400 bg-amber-400/15'
-                      : 'border-[#2A3F66] bg-[#07111F] hover:border-slate-500'
+                  onClick={() => setMapModeFilter(gm.id)}
+                  className={`cursor-pointer rounded px-1.5 py-0.5 text-[9.5px] font-extrabold ${
+                    mapModeFilter === gm.id
+                      ? 'bg-sky-400 text-slate-950'
+                      : 'bg-[#07111F] text-slate-300'
                   }`}
                 >
-                  <div className="truncate text-xs font-black text-white">{m.name}</div>
-                  <div className="text-[10px] font-bold text-slate-400">
-                    Cạnh {m.edgeLengthA}×{m.edgeLengthB} • {landCnt} ô đất
-                  </div>
+                  {gm.shortLabel}
                 </button>
-              );
-            })}
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-1.5 grid max-h-40 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+            {vaultMaps
+              .filter(
+                (m) =>
+                  mapModeFilter === 'all' ||
+                  (m.gameModes ?? ['basic_2_4']).includes(mapModeFilter),
+              )
+              .map((m) => {
+                const active = m.id === selectedMapId;
+                const landCnt = m.slots.filter((s) => s.terrain !== 'sea').length;
+                const modes = m.gameModes && m.gameModes.length > 0 ? m.gameModes : ['basic_2_4'];
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setSelectedMapId(m.id)}
+                    className={`cursor-pointer rounded-xl border p-2.5 text-left transition ${
+                      active
+                        ? 'border-amber-400 bg-amber-400/15'
+                        : 'border-[#2A3F66] bg-[#07111F] hover:border-slate-500'
+                    }`}
+                  >
+                    <div className="truncate text-xs font-black text-white">{m.name}</div>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {modes.map((mId) => {
+                        const meta = MAP_GAME_MODES.find((g) => g.id === mId);
+                        if (!meta) return null;
+                        return (
+                          <span
+                            key={mId}
+                            style={{ borderColor: `${meta.accentHex}66`, color: meta.accentHex }}
+                            className="rounded border bg-slate-950/70 px-1 py-[0.5px] text-[8.5px] font-black"
+                          >
+                            {meta.shortLabel}
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <div className="mt-1 text-[10px] font-bold text-slate-400">
+                      Cạnh {m.edgeLengthA}×{m.edgeLengthB} • {landCnt} ô • {m.victoryPointsToWin}VP
+                    </div>
+                  </button>
+                );
+              })}
           </div>
         </div>
 

@@ -142,8 +142,10 @@ export const ResourceCard3D: React.FC<ResourceCard3DProps> = ({
             : '0 8px 16px -4px rgba(0,0,0,0.65), inset 0 1px 1.5px rgba(255,255,255,0.45)',
         }}
         className={`relative flex ${
-          size === 'showcase' ? 'h-32 w-23' : 'h-23 w-16.5'
-        } flex-col justify-between overflow-hidden rounded-2xl border-2 border-amber-200/65 p-1 transition-shadow duration-200`}
+          size === 'showcase'
+            ? 'h-32 w-23'
+            : 'h-16.5 w-11.5 sm:h-20 sm:w-14 lg:h-23 lg:w-16.5'
+        } flex-col justify-between overflow-hidden rounded-xl border-2 border-amber-200/65 p-0.5 transition-shadow duration-200 sm:rounded-2xl sm:p-1`}
       >
         {/* Lớp ánh kim loại Holographic chạy theo góc nghiêng chuột */}
         {tilt.active && (
@@ -158,13 +160,13 @@ export const ResourceCard3D: React.FC<ResourceCard3DProps> = ({
         {/* Dải tên lá bài & Huy hiệu Cảng 2:1 / 3:1 ở góc trên */}
         <div
           style={{ transform: 'translateZ(14px)' }}
-          className="relative z-10 flex items-center justify-between rounded-lg bg-slate-950/65 px-1.5 py-0.5 backdrop-blur-[2px]"
+          className="relative z-10 flex items-center justify-between rounded-md bg-slate-950/65 px-1 py-0.5 backdrop-blur-[2px] sm:rounded-lg sm:px-1.5"
         >
-          <span className="text-[9.5px] font-black tracking-tight text-amber-100 uppercase">
+          <span className="text-[7.5px] font-black tracking-tight text-amber-100 uppercase sm:text-[9.5px]">
             {meta.shortLabel}
           </span>
           {harborRate < 4 && (
-            <span className="rounded bg-amber-400 px-1 text-[8px] font-black text-slate-950 shadow">
+            <span className="rounded bg-amber-400 px-0.5 text-[7px] font-black text-slate-950 shadow sm:px-1 sm:text-[8px]">
               {harborRate}:1
             </span>
           )}
@@ -191,7 +193,7 @@ export const ResourceCard3D: React.FC<ResourceCard3DProps> = ({
         >
           <div
             style={{ background: theme.badgeBg, borderColor: theme.rimColor }}
-            className="flex min-w-9 items-center justify-center rounded-full border px-2 py-0.5 text-xs font-black text-white shadow-[0_3px_6px_rgba(0,0,0,0.6),inset_0_1px_2px_rgba(255,255,255,0.5)]"
+            className="flex min-w-6 items-center justify-center rounded-full border px-1.5 py-0 text-[10px] font-black text-white shadow-[0_3px_6px_rgba(0,0,0,0.6),inset_0_1px_2px_rgba(255,255,255,0.5)] sm:min-w-9 sm:px-2 sm:py-0.5 sm:text-xs"
           >
             {count}
           </div>

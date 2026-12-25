@@ -580,28 +580,221 @@ export function createMiniSheepFlock(): THREE.Group {
 }
 
 /**
- * Golden wheat crop tufts placed in a perimeter ring around the center clearing
+ * Lush KayKit-style low-poly golden wheat field with plowed crop beds,
+ * wind-swept wheat rows, wooden farm fence, and tied hay bales.
+ * Keeps center clearing (r <= 0.44) and windmill spot (-0.52, -0.40) unobstructed.
  */
-function createWheatRing3D(): THREE.Group {
-  const ring = new THREE.Group();
-  const stalkMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.82 });
-  const tipMat = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.72 });
+function createWheatField3D(): THREE.Group {
+  const field = new THREE.Group();
 
-  const clusterAngles = [0.25, 0.95, 1.65, 2.35, 3.05, 4.45, 5.25, 5.85];
-  for (const angle of clusterAngles) {
-    const cx = Math.cos(angle) * 0.64;
-    const cz = Math.sin(angle) * 0.64;
-    for (let i = 0; i < 4; i++) {
-      const ox = (Math.cos(i * 1.7 + angle) * 0.11);
-      const oz = (Math.sin(i * 1.7 + angle) * 0.11);
-      const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.26, 6), i % 2 === 0 ? stalkMat : tipMat);
-      tuft.position.set(cx + ox, 0.13, cz + oz);
-      tuft.rotation.z = (i - 1.5) * 0.08;
-      tuft.castShadow = true;
-      ring.add(tuft);
+  const soilMatA = new THREE.MeshStandardMaterial({
+    color: 0x92581c,
+    roughness: 0.92,
+    flatShading: true,
+  });
+  const soilMatB = new THREE.MeshStandardMaterial({
+    color: 0xa16207,
+    roughness: 0.92,
+    flatShading: true,
+  });
+  const furrowMat = new THREE.MeshStandardMaterial({
+    color: 0x78350f,
+    roughness: 0.95,
+    flatShading: true,
+  });
+  const fenceWoodMat = new THREE.MeshStandardMaterial({
+    color: 0x78350f,
+    roughness: 0.85,
+    flatShading: true,
+  });
+  const fenceRailMat = new THREE.MeshStandardMaterial({
+    color: 0x92400e,
+    roughness: 0.82,
+    flatShading: true,
+  });
+  const hayMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    roughness: 0.88,
+    flatShading: true,
+  });
+  const twineMat = new THREE.MeshStandardMaterial({
+    color: 0x5c2d0c,
+    roughness: 0.85,
+  });
+
+  // 3 cultivated farmland plots positioned around the center clearing & away from windmill (-0.52, -0.40)
+  const plotSpecs = [
+    { cx: 0.56, cz: -0.24, w: 0.48, d: 0.52, rotY: -0.28, rows: 4, cols: 9, mat: soilMatA },
+    { cx: 0.02, cz: 0.64, w: 0.66, d: 0.34, rotY: 0.08, rows: 3, cols: 12, mat: soilMatB },
+    { cx: -0.58, cz: 0.24, w: 0.42, d: 0.46, rotY: 0.42, rows: 4, cols: 8, mat: soilMatA },
+  ];
+
+  const stalkTransforms: Array<{
+    x: number;
+    y: number;
+    z: number;
+    rx: number;
+    rz: number;
+    sy: number;
+  }> = [];
+
+  plotSpecs.forEach((plot, pIdx) => {
+    const plotGroup = new THREE.Group();
+    plotGroup.position.set(plot.cx, 0, plot.cz);
+    plotGroup.rotation.y = plot.rotY;
+
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(plot.w, 0.028, plot.d), plot.mat);
+    bed.position.y = 0.014;
+    bed.receiveShadow = true;
+    bed.castShadow = true;
+    plotGroup.add(bed);
+
+    const cosR = Math.cos(plot.rotY);
+    const sinR = Math.sin(plot.rotY);
+
+    for (let r = 0; r < plot.rows; r++) {
+      const localZ = ((r + 0.5) / plot.rows - 0.5) * (plot.d * 0.84);
+      const furrow = new THREE.Mesh(
+        new THREE.BoxGeometry(plot.w * 0.92, 0.012, 0.022),
+        furrowMat,
+      );
+      furrow.position.set(0, 0.03, localZ);
+      furrow.receiveShadow = true;
+      plotGroup.add(furrow);
+
+      for (let c = 0; c < plot.cols; c++) {
+        const seed = (pIdx + 1) * 31 + r * 17 + c * 13;
+        const jitterX = ((seed % 7) - 3) * 0.006;
+        const jitterZ = (((seed * 3) % 5) - 2) * 0.005;
+        const localX = ((c + 0.5) / plot.cols - 0.5) * (plot.w * 0.86) + jitterX;
+        const lz = localZ + jitterZ;
+
+        // Transform local plot coordinates into hex space to verify clearing & perimeter bounds
+        const worldX = plot.cx + localX * cosR + lz * sinR;
+        const worldZ = plot.cz - localX * sinR + lz * cosR;
+        const distFromCenter = Math.hypot(worldX, worldZ);
+        const distFromWindmill = Math.hypot(worldX + 0.52, worldZ + 0.4);
+        if (distFromCenter <= 0.44 || distFromCenter > 0.9 || distFromWindmill < 0.24) {
+          continue;
+        }
+
+        const heightScale = 0.86 + ((seed % 9) / 8) * 0.28;
+        const windLeanZ = 0.12 + ((seed % 5) - 2) * 0.025;
+        const windLeanX = -0.14 + (((seed * 7) % 5) - 2) * 0.025;
+
+        stalkTransforms.push({
+          x: worldX,
+          y: 0.028,
+          z: worldZ,
+          rx: windLeanZ,
+          rz: windLeanX,
+          sy: heightScale,
+        });
+      }
     }
+
+    field.add(plotGroup);
+  });
+
+  // Dense wind-swept golden wheat stalks + plump nodding grain ears via InstancedMesh
+  if (stalkTransforms.length > 0) {
+    const stalkMat = new THREE.MeshStandardMaterial({
+      color: 0xeab308,
+      roughness: 0.82,
+      flatShading: true,
+    });
+    const headMat = new THREE.MeshStandardMaterial({
+      color: 0xfde047,
+      roughness: 0.72,
+      flatShading: true,
+    });
+
+    const stalkGeo = new THREE.CylinderGeometry(0.011, 0.015, 0.21, 5);
+    const headGeo = new THREE.CapsuleGeometry(0.02, 0.075, 4, 6);
+
+    const stalkMesh = new THREE.InstancedMesh(stalkGeo, stalkMat, stalkTransforms.length);
+    const headMesh = new THREE.InstancedMesh(headGeo, headMat, stalkTransforms.length);
+    stalkMesh.castShadow = true;
+    stalkMesh.receiveShadow = true;
+    headMesh.castShadow = true;
+    headMesh.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    const headOffset = new THREE.Vector3();
+
+    stalkTransforms.forEach((st, idx) => {
+      const stalkH = 0.21 * st.sy;
+      dummy.rotation.set(st.rx, 0, st.rz);
+      dummy.scale.set(1, st.sy, 1);
+
+      // Stalk center sits half-height along its tilted up-axis
+      headOffset.set(0, stalkH * 0.5, 0).applyEuler(dummy.rotation);
+      dummy.position.set(st.x + headOffset.x, st.y + headOffset.y, st.z + headOffset.z);
+      dummy.updateMatrix();
+      stalkMesh.setMatrixAt(idx, dummy.matrix);
+
+      // Plump grain head nods slightly further with the breeze at the tip
+      dummy.rotation.set(st.rx + 0.18, 0, st.rz - 0.14);
+      dummy.scale.set(1, 0.95 + (st.sy - 1) * 0.5, 1);
+      headOffset.set(0, stalkH + 0.025, 0).applyEuler(new THREE.Euler(st.rx, 0, st.rz));
+      dummy.position.set(st.x + headOffset.x, st.y + headOffset.y, st.z + headOffset.z);
+      dummy.updateMatrix();
+      headMesh.setMatrixAt(idx, dummy.matrix);
+    });
+
+    stalkMesh.instanceMatrix.needsUpdate = true;
+    headMesh.instanceMatrix.needsUpdate = true;
+    field.add(stalkMesh, headMesh);
   }
-  return ring;
+
+  // Short low-poly wooden post-and-rail farm fence along the South plot edge
+  const fence = new THREE.Group();
+  fence.position.set(-0.24, 0, 0.79);
+  fence.rotation.y = 0.08;
+  const postGeo = new THREE.BoxGeometry(0.032, 0.15, 0.032);
+  for (const px of [-0.16, 0, 0.16]) {
+    const post = new THREE.Mesh(postGeo, fenceWoodMat);
+    post.position.set(px, 0.075, 0);
+    post.castShadow = true;
+    fence.add(post);
+  }
+  const railGeo = new THREE.BoxGeometry(0.36, 0.022, 0.018);
+  for (const ry of [0.055, 0.115]) {
+    const rail = new THREE.Mesh(railGeo, fenceRailMat);
+    rail.position.set(0, ry, 0);
+    rail.castShadow = true;
+    fence.add(rail);
+  }
+  field.add(fence);
+
+  // 2 tied cylindrical golden hay bales near the harvest sack
+  const baleSpecs = [
+    { x: 0.34, y: 0.075, z: 0.58, ry: 0.55 },
+    { x: 0.44, y: 0.075, z: 0.52, ry: -0.35 },
+  ];
+  const baleGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.14, 10);
+  const twineGeo = new THREE.CylinderGeometry(0.078, 0.078, 0.016, 10);
+  for (const bs of baleSpecs) {
+    const bale = new THREE.Group();
+    const cyl = new THREE.Mesh(baleGeo, hayMat);
+    cyl.rotation.z = Math.PI / 2;
+    cyl.castShadow = true;
+    cyl.receiveShadow = true;
+    bale.add(cyl);
+
+    for (const tx of [-0.035, 0.035]) {
+      const twine = new THREE.Mesh(twineGeo, twineMat);
+      twine.rotation.z = Math.PI / 2;
+      twine.position.x = tx;
+      bale.add(twine);
+    }
+
+    bale.position.set(bs.x, bs.y, bs.z);
+    bale.rotation.y = bs.ry;
+    field.add(bale);
+  }
+
+  return field;
 }
 
 /**
@@ -805,16 +998,16 @@ export async function buildKayKitTerrainHex(terrain: TerrainType): Promise<THREE
       loadKayKitModel('buildings/yellow/building_windmill_yellow.gltf'),
       loadKayKitModel('decoration/props/sack.gltf'),
     ]);
-    windmill.scale.setScalar(0.35);
-    windmill.position.set(-0.5, 0, -0.38);
+    windmill.scale.setScalar(0.34);
+    windmill.position.set(-0.52, 0, -0.4);
     windmill.rotation.y = 0.6;
     group.add(windmill);
 
-    sack.scale.setScalar(2.1);
-    sack.position.set(0.5, 0, 0.36);
+    sack.scale.setScalar(2.0);
+    sack.position.set(0.52, 0, 0.38);
     group.add(sack);
 
-    group.add(createWheatRing3D());
+    group.add(createWheatField3D());
   } else if (terrain === 'ore') {
     group.add(createCenterTokenPad(palette.padHex));
     const [rockA, rockC, stoneStack] = await Promise.all([

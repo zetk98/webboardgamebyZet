@@ -76,7 +76,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess, onCancel }) => {
             <Dices className="h-7 w-7 stroke-[2.5]" />
           </div>
           <h1 className="mt-3 text-xl font-black tracking-tight text-white">
-            Chào mừng tới ZetBoardgame
+            Chào mừng tới ZetBoard
           </h1>
           <p className="mt-1 text-xs text-slate-400">
             Đăng nhập để tạo phòng trực tuyến, lấy mã phòng mời bạn bè và đồng bộ thành tích!

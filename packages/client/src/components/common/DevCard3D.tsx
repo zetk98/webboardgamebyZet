@@ -159,7 +159,7 @@ export const DevCard3D: React.FC<DevCard3DProps> = ({
               ? `0 8px 18px -4px rgba(0,0,0,0.7), 0 0 10px ${theme.glowColor}, inset 0 1px 1.5px rgba(255,255,255,0.5)`
               : '0 8px 16px -4px rgba(0,0,0,0.65), inset 0 1px 1.5px rgba(255,255,255,0.35)',
         }}
-        className={`relative flex h-23 w-16.5 flex-col justify-between overflow-hidden rounded-2xl border-2 p-1 transition-shadow duration-200 ${
+        className={`relative flex h-16.5 w-11.5 flex-col justify-between overflow-hidden rounded-xl border-2 p-0.5 transition-shadow duration-200 sm:h-20 sm:w-14 sm:rounded-2xl sm:p-1 lg:h-23 lg:w-16.5 ${
           playable ? 'border-amber-200/90' : 'border-purple-200/50'
         }`}
       >
@@ -197,12 +197,12 @@ export const DevCard3D: React.FC<DevCard3DProps> = ({
             transform: 'translateZ(10px)',
             background: theme.innerBg,
           }}
-          className="relative z-10 mx-0.5 my-0.5 flex flex-1 flex-col items-center justify-center rounded-xl border border-white/25 shadow-inner"
+          className="relative z-10 mx-0.5 my-0.5 flex flex-1 flex-col items-center justify-center rounded-lg border border-white/25 shadow-inner sm:rounded-xl"
         >
-          <span className="text-2xl leading-none drop-shadow-[0_3px_4px_rgba(0,0,0,0.75)]">
+          <span className="text-lg leading-none drop-shadow-[0_3px_4px_rgba(0,0,0,0.75)] sm:text-xl lg:text-2xl">
             {meta.badge}
           </span>
-          <span className="mt-1 px-0.5 text-center text-[7.5px] leading-tight font-black text-amber-100">
+          <span className="mt-0.5 px-0.5 text-center text-[6.5px] leading-tight font-black text-amber-100 sm:mt-1 sm:text-[7.5px]">
             {meta.shortTitle}
           </span>
         </div>

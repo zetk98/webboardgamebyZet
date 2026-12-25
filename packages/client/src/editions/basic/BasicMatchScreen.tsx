@@ -11,6 +11,7 @@ import {
   Hammer,
   Home,
   LogOut,
+  Menu,
   MessageSquare,
   Repeat,
   Shield,
@@ -98,7 +99,11 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
   onStartNewMatch,
 }) => {
   const [manualBuildMode, setManualBuildMode] = useState<'none' | 'road' | 'settlement' | 'city'>('none');
-  const [opponentsCollapsed, setOpponentsCollapsed] = useState(false);
+  const [opponentsCollapsed, setOpponentsCollapsed] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
+  );
+  const [taskbarCompact, setTaskbarCompact] = useState(false);
+  const [matchMenuOpen, setMatchMenuOpen] = useState(false);
   const [showLogPanel, setShowLogPanel] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [selectedTile, setSelectedTile] = useState<HexTile | null>(null);
@@ -620,7 +625,7 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
     .filter((item): item is NonNullable<typeof item> => item !== null);
 
   return (
-    <div className="relative h-full w-full flex-1 overflow-hidden select-none">
+    <div className="relative h-full w-full flex-1 touch-none overflow-hidden overscroll-none select-none">
       {/* ==================== 1. BẢN ĐỒ FULL-SCREEN 100% KHUNG HÌNH ==================== */}
       <div className="absolute inset-0">
         <BasicBoard3D
@@ -663,8 +668,14 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
       </div>
 
       {/* ==================== 2. GÓC TRÁI TRÊN: BẢNG ĐỐI THỦ + ROUND + THÔNG BÁO HÀNH ĐỘNG ==================== */}
-      <aside className="absolute top-2.5 left-3 z-20 w-58">
-        <div className="rounded-2xl border border-[#2A3F66]/85 bg-slate-950/84 p-2 shadow-xl backdrop-blur-md">
+      <aside
+        style={{
+          top: 'calc(var(--safe-top) + 10px)',
+          left: 'calc(var(--safe-left) + 12px)',
+        }}
+        className="absolute z-20 w-44 sm:w-58"
+      >
+        <div className="rounded-2xl border border-[#2A3F66]/85 bg-slate-950/84 p-1.5 shadow-xl backdrop-blur-md sm:p-2">
           <div className="flex items-center justify-between px-1 pb-1">
             <div className="min-w-0">
               <div className="text-[10.5px] font-black tracking-wider text-amber-300 uppercase">
@@ -789,53 +800,94 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
         )}
       </aside>
 
-      {/* ==================== 3. GÓC PHẢI TRÊN: HƯỚNG DẪN + ÂM THANH + NHẬT KÝ + THOÁT TRẬN ==================== */}
-      <aside className="absolute top-2.5 right-3 z-20 flex flex-col items-end gap-1.5">
-        <div className="flex items-center gap-1 rounded-2xl border border-[#2A3F66]/85 bg-slate-950/84 p-1 shadow-xl backdrop-blur-md">
-          <button
-            onClick={() => {
-              playClickSound(soundEnabled);
-              setShowGuideModal(true);
-            }}
-            className="flex cursor-pointer items-center gap-1 rounded-xl bg-[#14233D] px-2.5 py-1.5 text-[11px] font-extrabold text-sky-300 transition hover:bg-[#1E3358]"
-          >
-            <BookOpen className="h-3.5 w-3.5" /> Hướng dẫn
-          </button>
+      {/* ==================== 3. GÓC PHẢI TRÊN: MENU CÔNG CỤ GỌN (HƯỚNG DẪN + ÂM THANH + LOG + THOÁT) ==================== */}
+      <aside
+        style={{
+          top: 'calc(var(--safe-top) + 10px)',
+          right: 'calc(var(--safe-right) + 12px)',
+        }}
+        className="absolute z-30 flex flex-col items-end gap-1.5"
+      >
+        <button
+          onClick={() => {
+            playClickSound(soundEnabled);
+            setMatchMenuOpen((o) => !o);
+          }}
+          className={`flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3 py-1.5 text-[11px] font-black shadow-xl backdrop-blur-md transition ${
+            matchMenuOpen
+              ? 'border-amber-300 bg-amber-400 text-slate-950'
+              : 'border-[#2A3F66]/85 bg-slate-950/86 text-slate-100 hover:border-amber-400'
+          }`}
+        >
+          {matchMenuOpen ? <X className="h-3.5 w-3.5" /> : <Menu className="h-3.5 w-3.5" />}
+          <span>Công cụ</span>
+        </button>
 
-          {onToggleSound && (
-            <button
-              onClick={onToggleSound}
-              title={soundEnabled ? 'Tắt âm thanh' : 'Bật âm thanh'}
-              className="flex cursor-pointer items-center rounded-xl bg-[#14233D] px-2 py-1.5 text-slate-300 transition hover:bg-[#1E3358] hover:text-white"
-            >
-              {soundEnabled ? <Volume2 className="h-3.5 w-3.5 text-emerald-300" /> : <VolumeX className="h-3.5 w-3.5 text-slate-400" />}
-            </button>
-          )}
+        {matchMenuOpen && (
+          <div className="w-52 rounded-2xl border border-[#2A3F66] bg-slate-950/95 p-2 shadow-2xl backdrop-blur-md">
+            <div className="space-y-1">
+              <button
+                onClick={() => {
+                  playClickSound(soundEnabled);
+                  setMatchMenuOpen(false);
+                  setShowGuideModal(true);
+                }}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-extrabold text-sky-300 hover:bg-[#14233D]"
+              >
+                <BookOpen className="h-3.5 w-3.5" /> Hướng dẫn &amp; Luật
+              </button>
 
-          <button
-            onClick={() => setShowLogPanel((v) => !v)}
-            className={`flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold transition ${
-              showLogPanel
-                ? 'bg-amber-400 text-slate-950'
-                : 'bg-[#14233D] text-amber-300 hover:bg-[#1E3358]'
-            }`}
-          >
-            <MessageSquare className="h-3.5 w-3.5" /> Log
-          </button>
+              {onToggleSound && (
+                <button
+                  onClick={onToggleSound}
+                  className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs font-extrabold text-slate-200 hover:bg-[#14233D]"
+                >
+                  <span className="flex items-center gap-2">
+                    {soundEnabled ? (
+                      <Volume2 className="h-3.5 w-3.5 text-emerald-300" />
+                    ) : (
+                      <VolumeX className="h-3.5 w-3.5 text-slate-400" />
+                    )}
+                    Âm thanh
+                  </span>
+                  <span className="text-[10px] font-black text-amber-300">
+                    {soundEnabled ? 'Bật' : 'Tắt'}
+                  </span>
+                </button>
+              )}
 
-          <button
-            onClick={() => {
-              playClickSound(soundEnabled);
-              onExitMatch();
-            }}
-            className="flex cursor-pointer items-center gap-1 rounded-xl border border-rose-500/45 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-200 transition hover:bg-rose-500/30 hover:text-white"
-          >
-            <LogOut className="h-3.5 w-3.5" /> Thoát trận
-          </button>
-        </div>
+              <button
+                onClick={() => {
+                  playClickSound(soundEnabled);
+                  setMatchMenuOpen(false);
+                  setShowLogPanel((v) => !v);
+                }}
+                className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs font-extrabold text-amber-300 hover:bg-[#14233D]"
+              >
+                <span className="flex items-center gap-2">
+                  <MessageSquare className="h-3.5 w-3.5" /> Nhật ký ván đấu
+                </span>
+                <span className="text-[10px] text-slate-400">{showLogPanel ? 'Ẩn' : 'Xem'}</span>
+              </button>
+
+              <div className="my-1 border-t border-[#2A3F66]" />
+
+              <button
+                onClick={() => {
+                  playClickSound(soundEnabled);
+                  setMatchMenuOpen(false);
+                  onExitMatch();
+                }}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-xl bg-rose-500/15 px-2.5 py-2 text-xs font-extrabold text-rose-200 hover:bg-rose-500/30 hover:text-white"
+              >
+                <LogOut className="h-3.5 w-3.5" /> Thoát trận
+              </button>
+            </div>
+          </div>
+        )}
 
         {showLogPanel && (
-          <div className="w-72 rounded-2xl border border-[#2A3F66] bg-slate-950/92 p-3 shadow-2xl backdrop-blur-md">
+          <div className="w-68 rounded-2xl border border-[#2A3F66] bg-slate-950/92 p-3 shadow-2xl backdrop-blur-md sm:w-72">
             <div className="mb-1.5 flex items-center justify-between text-[11px] font-black text-amber-300 uppercase">
               <span>💬 Nhật Ký Ván Đấu</span>
               <button onClick={() => setShowLogPanel(false)} className="cursor-pointer text-slate-400 hover:text-white">
@@ -861,168 +913,42 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
 
       {/* ==================== THÔNG BÁO GIẢI THÍCH LUẬT KHI BẤM NÚT CHƯA HỢP LỆ ==================== */}
       {ruleToast && (
-        <div className="absolute bottom-28 left-1/2 z-30 flex max-w-lg -translate-x-1/2 items-center gap-2 rounded-2xl border border-amber-400/80 bg-slate-950/95 px-4 py-2.5 text-xs font-bold text-amber-200 shadow-2xl backdrop-blur">
+        <div
+          style={{ bottom: 'calc(var(--safe-bottom) + 116px)' }}
+          className="absolute left-1/2 z-30 flex max-w-lg -translate-x-1/2 items-center gap-2 rounded-2xl border border-amber-400/80 bg-slate-950/95 px-4 py-2.5 text-xs font-bold text-amber-200 shadow-2xl backdrop-blur"
+        >
           <AlertCircle className="h-4 w-4 shrink-0 text-amber-400" />
           <span>{ruleToast}</span>
         </div>
       )}
 
-      {/* ==================== 4. THANH TASKBAR DƯỚI: ĐIỂM x/10 + 5 TÀI NGUYÊN + THẺ DEV 3D + HÀNH ĐỘNG GỌN ==================== */}
-      <div className="pointer-events-none absolute right-0 bottom-2.5 left-0 z-20 flex items-end justify-center px-3">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 rounded-3xl border border-[#2A3F66]/90 bg-slate-950/88 px-3.5 py-2 shadow-[0_14px_34px_rgba(0,0,0,0.85)] backdrop-blur-md">
-          {/* 4.1 Điểm VP x/10 (hoặc x/12 tùy trận) + Round */}
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-amber-400/45 bg-gradient-to-b from-amber-500/18 to-[#0B1526] px-3 py-1.5 text-center">
-            <div className="flex items-center gap-1.5">
-              <span
-                className="h-2.5 w-2.5 rounded-full border border-white/80"
-                style={{ backgroundColor: PLAYER_COLOR_HEX[viewingPlayer.color] }}
-              />
-              <Crown className="h-3.5 w-3.5 text-amber-400" />
-              <span className="text-sm font-black tracking-tight text-amber-300">
-                {viewingPlayerVP.totalVP}/{match.victoryPointsToWin}
-              </span>
-            </div>
-            <div className="mt-0.5 flex items-center gap-1 text-[9.5px] font-bold text-slate-300">
-              <span>{roundLabel}</span>
-              {match.longestRoadHolderId === viewingPlayer.id && <span title="Đường dài nhất (+2 VP)">🏆</span>}
-              {match.largestArmyHolderId === viewingPlayer.id && <span title="Quân đội mạnh nhất (+2 VP)">🛡️</span>}
-            </div>
-          </div>
-
-          <div className="hidden h-10 w-px bg-[#2A3F66] sm:block" />
-
-          {/* 4.2 5 Loại Tài Nguyên + Các Lá Dev Đang Có (hiển thị dạng lá bài 3D, rê chuột xem chức năng) */}
-          <div className="-mt-6 flex items-end gap-1.5">
-            {ALL_RESOURCES.map((res, idx) => (
-              <ResourceCard3D
-                key={res}
-                resource={res}
-                count={viewingPlayer.resources[res]}
-                harborRate={viewingHarborInfo.rates[res]}
-                fanAngleDeg={(idx - 2) * 2.0}
-                size="hand"
-              />
-            ))}
-
-            {ownedDevStacks.length > 0 && (
-              <>
-                <div className="mx-0.5 mb-2 h-12 w-px bg-purple-400/45" />
-                {ownedDevStacks.map((stack, idx) => (
-                  <DevCard3D
-                    key={stack.type}
-                    type={stack.type}
-                    count={stack.count}
-                    playable={Boolean(stack.playableCard)}
-                    waitingNextTurn={stack.waitingNextTurn}
-                    fanAngleDeg={(idx - (ownedDevStacks.length - 1) / 2) * 2.2}
-                    onClick={() => {
-                      if (!stack.playableCard) return;
-                      playClickSound(soundEnabled);
-                      if (
-                        stack.playableCard.type === 'year_of_plenty' ||
-                        stack.playableCard.type === 'monopoly'
-                      ) {
-                        setPendingDevCardId(stack.playableCard.id);
-                      } else {
-                        setMatch((prev) =>
-                          actionPlayDevCard(prev, actingPlayerId, stack.playableCard!.id),
-                        );
-                      }
-                    }}
-                  />
-                ))}
-              </>
-            )}
-          </div>
-
-          <div className="hidden h-10 w-px bg-[#2A3F66] sm:block" />
-
-          {/* 4.3 Cụm Chức Năng Gọn Gàng (2 hàng nhỏ) */}
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-1">
+      {/* ==================== 4. THANH TASKBAR DƯỚI: TỰ CO GIÃN & THU GỌN/PHÓNG TO LINH HOẠT ==================== */}
+      <div
+        style={{
+          bottom: 'calc(var(--safe-bottom) + 10px)',
+          paddingLeft: 'calc(var(--safe-left) + 10px)',
+          paddingRight: 'calc(var(--safe-right) + 10px)',
+        }}
+        className="pointer-events-none absolute right-0 left-0 z-20 flex items-end justify-center"
+      >
+        {taskbarCompact ? (
+          <div className="pointer-events-auto flex touch-none items-center gap-2 rounded-2xl border border-[#2A3F66]/90 bg-slate-950/90 px-3 py-1.5 shadow-2xl backdrop-blur-md">
+            <span className="flex items-center gap-1 text-xs font-black text-amber-300">
+              <Crown className="h-3.5 w-3.5" />
+              {viewingPlayerVP.totalVP}/{match.victoryPointsToWin}
+            </span>
+            <span className="text-[11px] font-bold text-slate-300">
+              🃏 {totalResources(viewingPlayer.resources)}
+            </span>
+            {isHumanTurnNow && match.phase === 'roll_dice' ? (
               <button
-                disabled={!isHumanTurnNow || match.phase !== 'roll_dice' || diceStage.open}
+                disabled={diceStage.open}
                 onClick={() => launchSharedDiceRoll(actingPlayerId, false)}
-                className={`flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-black transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
-                  isHumanTurnNow && match.phase === 'roll_dice'
-                    ? 'animate-pulse bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 text-slate-950 shadow-md shadow-amber-500/40'
-                    : 'border border-[#2A3F66] bg-[#14233D] text-amber-300'
-                }`}
+                className="flex cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-2.5 py-1 text-[11px] font-black text-slate-950"
               >
-                <Dices className="h-3.5 w-3.5" />
-                {match.lastDice && match.phase !== 'roll_dice'
-                  ? `${match.lastDice[0]}+${match.lastDice[1]}=${rolledSum}`
-                  : 'Đổ'}
+                <Dices className="h-3.5 w-3.5" /> Đổ
               </button>
-
-              <button
-                onClick={() => handleClickBuildBtn('road')}
-                title="Xây Đường (1 Gỗ + 1 Gạch)"
-                className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-extrabold transition active:scale-95 ${
-                  manualBuildMode === 'road'
-                    ? 'border-emerald-300 bg-emerald-500 text-slate-950 shadow'
-                    : roadReady
-                      ? 'border-emerald-400/60 bg-[#162642] text-white hover:border-emerald-300'
-                      : 'border-[#2A3F66] bg-[#162642]/60 text-slate-400'
-                }`}
-              >
-                <Hammer className="h-3 w-3" /> Đường
-              </button>
-
-              <button
-                onClick={() => handleClickBuildBtn('settlement')}
-                title="Xây Nhà (1 Gỗ + 1 Gạch + 1 Cừu + 1 Lúa)"
-                className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-extrabold transition active:scale-95 ${
-                  manualBuildMode === 'settlement'
-                    ? 'border-sky-300 bg-sky-400 text-slate-950 shadow'
-                    : settlementReady
-                      ? 'border-sky-400/70 bg-[#162642] text-white hover:border-sky-300'
-                      : 'border-[#2A3F66] bg-[#162642]/60 text-slate-400'
-                }`}
-              >
-                <Home className="h-3 w-3" /> Nhà
-              </button>
-
-              <button
-                onClick={() => handleClickBuildBtn('city')}
-                title="Nâng Thành Phố (2 Lúa + 3 Đá)"
-                className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-extrabold transition active:scale-95 ${
-                  manualBuildMode === 'city'
-                    ? 'border-purple-300 bg-purple-400 text-slate-950 shadow'
-                    : cityReady
-                      ? 'border-purple-400/70 bg-[#162642] text-white hover:border-purple-300'
-                      : 'border-[#2A3F66] bg-[#162642]/60 text-slate-400'
-                }`}
-              >
-                <Building2 className="h-3 w-3" /> TP
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1">
-              <button
-                disabled={tradeBtnDisabled}
-                onClick={() => {
-                  playClickSound(soundEnabled);
-                  setTradeFeedback(null);
-                  setShowTradeModal(true);
-                }}
-                className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#2A3F66] bg-[#162642] px-2 py-1 text-[11px] font-extrabold text-slate-100 transition hover:border-amber-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
-              >
-                <Repeat className="h-3 w-3 text-amber-400" /> Đổi
-              </button>
-
-              <button
-                disabled={!canAffordDev}
-                onClick={() => {
-                  playWoodPlaceSound(soundEnabled);
-                  setMatch((prev) => actionBuyDevCard(prev, actingPlayerId));
-                }}
-                title={`Mua thẻ Dev (1 Cừu + 1 Lúa + 1 Đá) • Kho còn ${match.devDeck.length}`}
-                className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#2A3F66] bg-[#162642] px-2 py-1 text-[11px] font-extrabold text-slate-100 transition hover:border-purple-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
-              >
-                <Shield className="h-3 w-3 text-purple-400" /> +Dev ({match.devDeck.length})
-              </button>
-
+            ) : (
               <button
                 disabled={!isHumanTurnNow || match.phase !== 'main_turn'}
                 onClick={() => {
@@ -1030,13 +956,196 @@ export const BasicMatchScreen: React.FC<BasicMatchScreenProps> = ({
                   setManualBuildMode('none');
                   setMatch((prev) => actionEndTurn(prev, actingPlayerId));
                 }}
-                className="flex-1 cursor-pointer rounded-xl bg-gradient-to-r from-emerald-400 to-emerald-500 px-2.5 py-1 text-[11px] font-black text-slate-950 shadow transition hover:brightness-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
+                className="cursor-pointer rounded-xl bg-emerald-400 px-2.5 py-1 text-[11px] font-black text-slate-950 disabled:opacity-35"
               >
                 Qua lượt →
               </button>
+            )}
+            <button
+              onClick={() => setTaskbarCompact(false)}
+              title="Mở rộng thanh bài & chức năng"
+              className="flex cursor-pointer items-center gap-1 rounded-xl border border-[#2A3F66] bg-[#14233D] px-2 py-1 text-[10.5px] font-extrabold text-sky-300 hover:bg-[#1E3358]"
+            >
+              <ChevronUp className="h-3.5 w-3.5" /> Mở rộng
+            </button>
+          </div>
+        ) : (
+          <div className="pointer-events-auto flex max-w-[calc(100vw-20px)] touch-none flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-[#2A3F66]/90 bg-slate-950/88 px-2 py-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.85)] backdrop-blur-md sm:gap-2.5 sm:rounded-3xl sm:px-3.5 sm:py-2">
+            {/* 4.1 Điểm VP x/10 (hoặc x/12 tùy trận) + Round + Nút thu gọn */}
+            <div className="flex flex-col items-center justify-center rounded-xl border border-amber-400/45 bg-gradient-to-b from-amber-500/18 to-[#0B1526] px-2 py-1 text-center sm:rounded-2xl sm:px-3 sm:py-1.5">
+              <div className="flex items-center gap-1 sm:gap-1.5">
+                <span
+                  className="h-2 w-2 rounded-full border border-white/80 sm:h-2.5 sm:w-2.5"
+                  style={{ backgroundColor: PLAYER_COLOR_HEX[viewingPlayer.color] }}
+                />
+                <Crown className="h-3 w-3 text-amber-400 sm:h-3.5 sm:w-3.5" />
+                <span className="text-xs font-black tracking-tight text-amber-300 sm:text-sm">
+                  {viewingPlayerVP.totalVP}/{match.victoryPointsToWin}
+                </span>
+              </div>
+              <div className="mt-0.5 flex items-center gap-1 text-[8.5px] font-bold text-slate-300 sm:text-[9.5px]">
+                <span>{roundLabel}</span>
+                {match.longestRoadHolderId === viewingPlayer.id && <span title="Đường dài nhất (+2 VP)">🏆</span>}
+                {match.largestArmyHolderId === viewingPlayer.id && <span title="Quân đội mạnh nhất (+2 VP)">🛡️</span>}
+                <button
+                  onClick={() => setTaskbarCompact(true)}
+                  title="Thu gọn thanh bài để nhìn bản đồ rộng hơn"
+                  className="ml-0.5 cursor-pointer rounded bg-[#162642] p-0.5 text-slate-300 hover:text-white"
+                >
+                  <ChevronDown className="h-2.5 w-2.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="hidden h-10 w-px bg-[#2A3F66] sm:block" />
+
+            {/* 4.2 5 Loại Tài Nguyên + Các Lá Dev Đang Có (tự co giãn theo màn hình) */}
+            <div className="-mt-4 flex items-end gap-1 sm:-mt-6 sm:gap-1.5">
+              {ALL_RESOURCES.map((res, idx) => (
+                <ResourceCard3D
+                  key={res}
+                  resource={res}
+                  count={viewingPlayer.resources[res]}
+                  harborRate={viewingHarborInfo.rates[res]}
+                  fanAngleDeg={(idx - 2) * 2.0}
+                  size="hand"
+                />
+              ))}
+
+              {ownedDevStacks.length > 0 && (
+                <>
+                  <div className="mx-0.5 mb-2 h-10 w-px bg-purple-400/45 sm:h-12" />
+                  {ownedDevStacks.map((stack, idx) => (
+                    <DevCard3D
+                      key={stack.type}
+                      type={stack.type}
+                      count={stack.count}
+                      playable={Boolean(stack.playableCard)}
+                      waitingNextTurn={stack.waitingNextTurn}
+                      fanAngleDeg={(idx - (ownedDevStacks.length - 1) / 2) * 2.2}
+                      onClick={() => {
+                        if (!stack.playableCard) return;
+                        playClickSound(soundEnabled);
+                        if (
+                          stack.playableCard.type === 'year_of_plenty' ||
+                          stack.playableCard.type === 'monopoly'
+                        ) {
+                          setPendingDevCardId(stack.playableCard.id);
+                        } else {
+                          setMatch((prev) =>
+                            actionPlayDevCard(prev, actingPlayerId, stack.playableCard!.id),
+                          );
+                        }
+                      }}
+                    />
+                  ))}
+                </>
+              )}
+            </div>
+
+            <div className="hidden h-10 w-px bg-[#2A3F66] sm:block" />
+
+            {/* 4.3 Cụm Chức Năng Gọn Gàng (tự co giãn nút theo kích thước màn hình) */}
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-1">
+                <button
+                  disabled={!isHumanTurnNow || match.phase !== 'roll_dice' || diceStage.open}
+                  onClick={() => launchSharedDiceRoll(actingPlayerId, false)}
+                  className={`flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-black transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 sm:rounded-xl sm:px-2.5 sm:py-1.5 sm:text-[11px] ${
+                    isHumanTurnNow && match.phase === 'roll_dice'
+                      ? 'animate-pulse bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 text-slate-950 shadow-md shadow-amber-500/40'
+                      : 'border border-[#2A3F66] bg-[#14233D] text-amber-300'
+                  }`}
+                >
+                  <Dices className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                  {match.lastDice && match.phase !== 'roll_dice'
+                    ? `${match.lastDice[0]}+${match.lastDice[1]}=${rolledSum}`
+                    : 'Đổ'}
+                </button>
+
+                <button
+                  onClick={() => handleClickBuildBtn('road')}
+                  title="Xây Đường (1 Gỗ + 1 Gạch)"
+                  className={`flex cursor-pointer items-center gap-1 rounded-lg border px-1.5 py-1 text-[10px] font-extrabold transition active:scale-95 sm:rounded-xl sm:px-2 sm:py-1.5 sm:text-[11px] ${
+                    manualBuildMode === 'road'
+                      ? 'border-emerald-300 bg-emerald-500 text-slate-950 shadow'
+                      : roadReady
+                        ? 'border-emerald-400/60 bg-[#162642] text-white hover:border-emerald-300'
+                        : 'border-[#2A3F66] bg-[#162642]/60 text-slate-400'
+                  }`}
+                >
+                  <Hammer className="h-3 w-3" /> Đường
+                </button>
+
+                <button
+                  onClick={() => handleClickBuildBtn('settlement')}
+                  title="Xây Nhà (1 Gỗ + 1 Gạch + 1 Cừu + 1 Lúa)"
+                  className={`flex cursor-pointer items-center gap-1 rounded-lg border px-1.5 py-1 text-[10px] font-extrabold transition active:scale-95 sm:rounded-xl sm:px-2 sm:py-1.5 sm:text-[11px] ${
+                    manualBuildMode === 'settlement'
+                      ? 'border-sky-300 bg-sky-400 text-slate-950 shadow'
+                      : settlementReady
+                        ? 'border-sky-400/70 bg-[#162642] text-white hover:border-sky-300'
+                        : 'border-[#2A3F66] bg-[#162642]/60 text-slate-400'
+                  }`}
+                >
+                  <Home className="h-3 w-3" /> Nhà
+                </button>
+
+                <button
+                  onClick={() => handleClickBuildBtn('city')}
+                  title="Nâng Thành Phố (2 Lúa + 3 Đá)"
+                  className={`flex cursor-pointer items-center gap-1 rounded-lg border px-1.5 py-1 text-[10px] font-extrabold transition active:scale-95 sm:rounded-xl sm:px-2 sm:py-1.5 sm:text-[11px] ${
+                    manualBuildMode === 'city'
+                      ? 'border-purple-300 bg-purple-400 text-slate-950 shadow'
+                      : cityReady
+                        ? 'border-purple-400/70 bg-[#162642] text-white hover:border-purple-300'
+                        : 'border-[#2A3F66] bg-[#162642]/60 text-slate-400'
+                  }`}
+                >
+                  <Building2 className="h-3 w-3" /> TP
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  disabled={tradeBtnDisabled}
+                  onClick={() => {
+                    playClickSound(soundEnabled);
+                    setTradeFeedback(null);
+                    setShowTradeModal(true);
+                  }}
+                  className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border border-[#2A3F66] bg-[#162642] px-1.5 py-1 text-[10px] font-extrabold text-slate-100 transition hover:border-amber-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 sm:rounded-xl sm:px-2 sm:text-[11px]"
+                >
+                  <Repeat className="h-3 w-3 text-amber-400" /> Đổi
+                </button>
+
+                <button
+                  disabled={!canAffordDev}
+                  onClick={() => {
+                    playWoodPlaceSound(soundEnabled);
+                    setMatch((prev) => actionBuyDevCard(prev, actingPlayerId));
+                  }}
+                  title={`Mua thẻ Dev (1 Cừu + 1 Lúa + 1 Đá) • Kho còn ${match.devDeck.length}`}
+                  className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border border-[#2A3F66] bg-[#162642] px-1.5 py-1 text-[10px] font-extrabold text-slate-100 transition hover:border-purple-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 sm:rounded-xl sm:px-2 sm:text-[11px]"
+                >
+                  <Shield className="h-3 w-3 text-purple-400" /> +Dev ({match.devDeck.length})
+                </button>
+
+                <button
+                  disabled={!isHumanTurnNow || match.phase !== 'main_turn'}
+                  onClick={() => {
+                    playClickSound(soundEnabled);
+                    setManualBuildMode('none');
+                    setMatch((prev) => actionEndTurn(prev, actingPlayerId));
+                  }}
+                  className="flex-1 cursor-pointer rounded-lg bg-gradient-to-r from-emerald-400 to-emerald-500 px-2 py-1 text-[10px] font-black text-slate-950 shadow transition hover:brightness-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 sm:rounded-xl sm:px-2.5 sm:text-[11px]"
+                >
+                  Qua lượt →
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* ==================== MODAL HƯỚNG DẪN TRONG TRẬN ==================== */}

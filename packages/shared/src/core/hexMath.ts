@@ -83,8 +83,8 @@ export function makeCoastalEdgeKey(
   hexRadius = 54,
 ): string {
   const scale = hexRadius || 54;
-  const mx = Math.round((((x1 + x2) / 2 / scale) * 100)) / 100;
-  const my = Math.round((((y1 + y2) / 2 / scale) * 100)) / 100;
+  const mx = Math.round(((x1 + x2) / 2 / scale) * 20) / 20;
+  const my = Math.round(((y1 + y2) / 2 / scale) * 20) / 20;
   return `coast_${mx}_${my}`;
 }
 

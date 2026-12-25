@@ -56,8 +56,12 @@ export const Minimap2D: React.FC<Minimap2DProps> = ({
   rolledSum,
   cameraControls,
 }) => {
-  const [visible, setVisible] = useState(true);
-  const [sizeIdx, setSizeIdx] = useState<number>(1);
+  const [visible, setVisible] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  );
+  const [sizeIdx, setSizeIdx] = useState<number>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 1024 ? 0 : 1,
+  );
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -128,14 +132,17 @@ export const Minimap2D: React.FC<Minimap2DProps> = ({
 
   const posStyle: React.CSSProperties = dragPos
     ? { left: `${dragPos.x}px`, top: `${dragPos.y}px` }
-    : { right: '12px', bottom: '12px' };
+    : {
+        right: 'calc(var(--safe-right) + 12px)',
+        bottom: 'calc(var(--safe-bottom) + 12px)',
+      };
 
   if (!visible) {
     return (
       <div
         ref={containerRef}
         style={posStyle}
-        className="fixed z-30 flex items-center gap-1 rounded-xl border border-[#2A3F66] bg-slate-950/90 p-1 shadow-xl backdrop-blur"
+        className="fixed z-30 flex touch-none items-center gap-1 rounded-xl border border-[#2A3F66] bg-slate-950/90 p-1 shadow-xl backdrop-blur"
       >
         {cameraControls && (
           <div className="flex items-center gap-1 pr-1 text-[10px] font-extrabold text-slate-200">
@@ -178,7 +185,7 @@ export const Minimap2D: React.FC<Minimap2DProps> = ({
     <div
       ref={containerRef}
       style={{ ...posStyle, width: `${sizeCfg.px}px` }}
-      className={`fixed z-30 overflow-hidden rounded-2xl border border-[#2A3F66]/90 bg-slate-950/90 shadow-2xl backdrop-blur-md ${
+      className={`fixed z-30 touch-none overflow-hidden rounded-2xl border border-[#2A3F66]/90 bg-slate-950/90 shadow-2xl backdrop-blur-md ${
         isDragging ? 'ring-2 ring-amber-400/70' : ''
       }`}
     >
@@ -186,7 +193,7 @@ export const Minimap2D: React.FC<Minimap2DProps> = ({
       <div
         onPointerDown={handleHeaderPointerDown}
         title="Giữ và kéo để di chuyển Minimap sang vị trí tùy thích"
-        className="flex cursor-grab items-center justify-between border-b border-[#2A3F66]/70 bg-[#0D1A30]/90 px-2 py-1 active:cursor-grabbing"
+        className="flex cursor-grab touch-none items-center justify-between border-b border-[#2A3F66]/70 bg-[#0D1A30]/90 px-2 py-1 active:cursor-grabbing"
       >
         <span className="flex items-center gap-1 text-[10px] font-black tracking-wider text-sky-300 uppercase">
           <GripHorizontal className="h-3 w-3 text-slate-400" />

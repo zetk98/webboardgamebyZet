@@ -189,7 +189,14 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
+
+    const preventSafariGesture = (e: Event) => {
+      e.preventDefault();
+    };
+    renderer.domElement.addEventListener('gesturestart', preventSafariGesture, { passive: false });
+    renderer.domElement.addEventListener('gesturechange', preventSafariGesture, { passive: false });
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -462,6 +469,8 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
+      renderer.domElement.removeEventListener('gesturestart', preventSafariGesture);
+      renderer.domElement.removeEventListener('gesturechange', preventSafariGesture);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
@@ -1005,9 +1014,9 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#071A30]">
+    <div className="game-canvas-lock relative h-full w-full touch-none overflow-hidden overscroll-none bg-[#071A30]">
       {/* Khung Canvas 3D Three.js + KayKit GLTF */}
-      <div ref={mountRef} className="h-full w-full" />
+      <div ref={mountRef} className="h-full w-full touch-none" />
 
       {isLoadingModels && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[#071A30]/70 backdrop-blur-sm">
@@ -1018,7 +1027,10 @@ export const BasicBoard3D: React.FC<BasicBoard3DProps> = ({
       )}
 
       {statusBannerText && (
-        <div className="pointer-events-none absolute top-2.5 left-1/2 z-20 max-w-[60%] -translate-x-1/2 rounded-full border border-amber-400/70 bg-slate-950/90 px-4 py-1 text-center text-[11.5px] font-extrabold text-amber-300 shadow-xl backdrop-blur">
+        <div
+          style={{ top: 'calc(var(--safe-top) + 10px)' }}
+          className="pointer-events-none absolute left-1/2 z-20 max-w-[60%] -translate-x-1/2 rounded-full border border-amber-400/70 bg-slate-950/90 px-4 py-1 text-center text-[11.5px] font-extrabold text-amber-300 shadow-xl backdrop-blur"
+        >
           {statusBannerText}
         </div>
       )}

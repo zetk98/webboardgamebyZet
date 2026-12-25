@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import type { CustomMapPreset } from '@zet/shared';
 import type { DbRoomRecord, UserProfile } from '../../lib/supabase';
-import { TERRAIN_3D_IMAGE } from '../common/ResourceCard3D';
 
 interface ZetHomeViewProps {
   profile: UserProfile | null;
@@ -153,18 +152,27 @@ export const ZetHomeView: React.FC<ZetHomeViewProps> = ({
                   </button>
                 </form>
 
-                {/* Thẻ 6 mảnh đảo 3D mini trang trí */}
+                {/* Thẻ 6 màu Base KayKit 3D mới phân biệt rõ ràng */}
                 <div className="mt-4 grid grid-cols-6 gap-1.5">
-                  {(['wood', 'brick', 'sheep', 'wheat', 'ore', 'desert'] as const).map((t) => (
+                  {(
+                    [
+                      { id: 'wood', label: 'Gỗ', bg: '#2E7D32', icon: '🌲' },
+                      { id: 'brick', label: 'Gạch', bg: '#D95D24', icon: '🧱' },
+                      { id: 'sheep', label: 'Cừu', bg: '#84CC16', icon: '🐑' },
+                      { id: 'wheat', label: 'Lúa', bg: '#FACC15', icon: '🌾' },
+                      { id: 'ore', label: 'Đá', bg: '#7A869A', icon: '⛰️' },
+                      { id: 'desert', label: 'Sa mạc', bg: '#C98828', icon: '🌵' },
+                    ] as const
+                  ).map((t) => (
                     <div
-                      key={t}
-                      className="aspect-square overflow-hidden rounded-xl border border-amber-300/35 shadow"
+                      key={t.id}
+                      style={{ backgroundColor: t.bg }}
+                      className="flex aspect-square flex-col items-center justify-center rounded-xl border border-white/30 shadow-inner"
                     >
-                      <img
-                        src={TERRAIN_3D_IMAGE[t]}
-                        alt={t}
-                        className="h-full w-full object-cover"
-                      />
+                      <span className="text-base leading-none drop-shadow">{t.icon}</span>
+                      <span className="mt-0.5 text-[8.5px] font-black text-slate-950/90 drop-shadow-[0_1px_0_rgba(255,255,255,0.45)]">
+                        {t.label}
+                      </span>
                     </div>
                   ))}
                 </div>
